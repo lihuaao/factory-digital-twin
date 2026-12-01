@@ -12,12 +12,12 @@ interface Machine {
 
 export function createFactoryScene(container: HTMLElement, onSelect: (id: string) => void) {
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#eff3f4')
-  scene.fog = new THREE.Fog('#eff3f4', 28, 65)
+  scene.background = new THREE.Color('#0c1c29')
+  scene.fog = new THREE.Fog('#0c1c29', 35, 85)
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120)
-  camera.position.set(8.5, 8, 10.5)
+  camera.position.set(11, 13, 19)
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -29,19 +29,19 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
   container.appendChild(renderer.domElement)
 
   const orbit = new OrbitControls(camera, renderer.domElement)
-  orbit.target.set(0, 0.3, 0)
+  orbit.target.set(0, 0.4, 0)
   orbit.enableDamping = true
   orbit.minDistance = 8
-  orbit.maxDistance = 32
+  orbit.maxDistance = 45
   orbit.maxPolarAngle = Math.PI * 0.47
   orbit.minPolarAngle = 0.1
   orbit.enablePan = false
 
-  scene.add(new THREE.HemisphereLight('#ffffff', '#95a4ad', 2.8))
-  const sun = new THREE.DirectionalLight('#ffffff', 3)
+  scene.add(new THREE.HemisphereLight('#ffffff', '#274652', 2.3))
+  const sun = new THREE.DirectionalLight('#cce7ff', 3.5)
   sun.position.set(5, 15, 8)
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
+  sun.shadow.mapSize.set(1024, 1024)
   Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12 })
   sun.shadow.normalBias = 0.03
   scene.add(sun)
@@ -54,7 +54,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     dark: material('#334c55', 0.4),
     teal: material('#237c79', 0.25),
     orange: material('#db9a49', 0.25),
-    floor: material('#e4eaed'),
+    floor: material('#172c39'),
     belt: material('#53676e'),
     glass: new THREE.MeshStandardMaterial({
       color: '#a8d3d7',
@@ -97,7 +97,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
   floor.receiveShadow = true
   floor.position.y = -0.08
   scene.add(floor)
-  const grid = new THREE.GridHelper(30, 30, '#c9d3d7', '#d7e0e3')
+  const grid = new THREE.GridHelper(30, 30, '#345260', '#233d4b')
   grid.position.y = -0.06
   scene.add(grid)
   // Painted production lanes and aisle markings give the floor its scale.
@@ -105,6 +105,48 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
   box(scene, [15.5, 0.016, 0.035], [0, -0.04, 2.15], materials.teal)
   for (let x = -7; x <= 7; x += 1.1)
     box(scene, [0.5, 0.015, 0.04], [x, -0.035, 3.1], materials.white)
+
+  // Open-roof workshop: architectural context stays behind the interactive production line.
+  const architecture = new THREE.Group()
+  scene.add(architecture)
+  const structure = material('#243b49', 0.45)
+  const wall = material('#1a303e')
+  const strip = new THREE.MeshBasicMaterial({ color: '#72c7db' })
+  box(architecture, [27, 0.18, 16], [0, -0.2, -2.5], wall)
+  box(architecture, [27, 4.4, 0.25], [0, 2.1, -10.5], wall)
+  for (let x = -12; x <= 12; x += 4) {
+    box(architecture, [0.26, 6, 0.26], [x, 2.9, -9.9], structure)
+    box(architecture, [3.5, 1.25, 0.1], [x, 3, -10.3], materials.glass)
+    box(architecture, [3.4, 0.035, 0.04], [x, 4.35, -10.3], strip)
+    box(architecture, [0.16, 0.16, 12], [x, 5.8, -4], structure)
+    box(architecture, [0.08, 0.035, 7], [x, 5.68, -4], strip)
+  }
+  box(architecture, [26, 0.25, 0.25], [0, 5.8, -9.9], structure)
+  for (let x = -10; x <= 10; x += 4) {
+    box(architecture, [2.7, 0.12, 1.1], [x, 0.15, -7], materials.dark)
+    for (let level = 0; level < 3; level++) {
+      box(architecture, [2.7, 0.06, 1.1], [x, level * 0.85 + 0.35, -7], materials.steel)
+      for (let j = 0; j < 3; j++)
+        box(
+          architecture,
+          [0.65, 0.55, 0.7],
+          [x - 0.88 + j * 0.88, level * 0.85 + 0.65, -7],
+          materials.orange,
+        )
+    }
+    for (const side of [-1.32, 1.32])
+      box(architecture, [0.07, 2.9, 0.07], [x + side, 1.5, -6.48], materials.teal)
+  }
+  for (const x of [-11, 11]) {
+    box(architecture, [0.05, 0.015, 13], [x, -0.02, -2.5], strip)
+    for (const z of [-3, 1]) {
+      box(architecture, [1.5, 0.15, 1.5], [x, 0.08, z], materials.dark)
+      box(architecture, [1.2, 0.8, 1.2], [x, 0.55, z], materials.steel)
+    }
+  }
+  architecture.traverse((object) => {
+    object.castShadow = false
+  })
 
   function conveyor(x: number, width: number) {
     box(scene, [width, 0.16, 1.05], [x, 0.87, 0], materials.belt)
@@ -193,7 +235,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(1.95, 2.0, 80),
       new THREE.MeshBasicMaterial({
-        color: '#258c84',
+        color: '#70e6d1',
         transparent: true,
         opacity: 0.8,
         depthWrite: false,
@@ -208,10 +250,10 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     labelCanvas.width = 384
     labelCanvas.height = 96
     const context = labelCanvas.getContext('2d')!
-    context.fillStyle = '#f6f9fa'
+    context.fillStyle = '#163748'
     context.fillRect(0, 0, 384, 96)
     context.font = '500 35px system-ui, sans-serif'
-    context.fillStyle = '#2d4e59'
+    context.fillStyle = '#a4e9df'
     context.textAlign = 'center'
     context.fillText(device.id, 192, 62)
     const texture = new THREE.CanvasTexture(labelCanvas)
@@ -278,7 +320,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     const { width, height } = container.getBoundingClientRect()
     if (!width || !height) return
     camera.aspect = width / height
-    camera.fov = camera.aspect < 1.5 ? 48 : 38
+    camera.fov = camera.aspect < 1 ? 68 : 38
     camera.updateProjectionMatrix()
     renderer.setSize(width, height)
   }
@@ -330,8 +372,13 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
       paused = isPaused
     },
     resetCamera() {
-      camera.position.set(8.5, 8, 10.5)
-      orbit.target.set(0, 0.3, 0)
+      camera.position.set(11, 13, 19)
+      orbit.target.set(0, 0.4, 0)
+      orbit.update()
+    },
+    topView() {
+      camera.position.set(0, 24, 0.1)
+      orbit.target.set(0, 0, 0)
       orbit.update()
     },
     dispose() {
