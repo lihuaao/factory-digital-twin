@@ -1,0 +1,40 @@
+import type { DeviceDefinition } from './types'
+
+export const devices: DeviceDefinition[] = [
+  {
+    id: 'M-101',
+    name: '上料输送机',
+    kind: 'motor',
+    model: 'Conveyor M1',
+    station: '01 · 上料工位',
+    nominalRpm: 1450,
+    ratedPower: 5.5,
+    cycleSeconds: 5,
+    position: [-4.4, 0, 0],
+    limits: { temperature: 75, vibration: 4.5 },
+  },
+  {
+    id: 'CNC-201',
+    name: '数控加工中心',
+    kind: 'cnc',
+    model: 'CNC V850',
+    station: '02 · 加工工位',
+    nominalRpm: 6000,
+    ratedPower: 15,
+    cycleSeconds: 12,
+    position: [0, 0, 0],
+    limits: { temperature: 75, vibration: 4.5 },
+  },
+  {
+    id: 'R-301',
+    name: '搬运机械臂',
+    kind: 'robot',
+    model: 'Robot R6',
+    station: '03 · 下料工位',
+    nominalRpm: 120,
+    ratedPower: 3,
+    cycleSeconds: 7,
+    position: [4.4, 0, 0],
+    limits: { temperature: 75, vibration: 4.5 },
+  },
+]
