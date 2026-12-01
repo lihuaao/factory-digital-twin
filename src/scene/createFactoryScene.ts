@@ -278,6 +278,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     const { width, height } = container.getBoundingClientRect()
     if (!width || !height) return
     camera.aspect = width / height
+    camera.fov = camera.aspect < 1.5 ? 48 : 38
     camera.updateProjectionMatrix()
     renderer.setSize(width, height)
   }
