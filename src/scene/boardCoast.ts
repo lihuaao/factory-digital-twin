@@ -50,6 +50,18 @@ export function buildCoast(scene: T.Scene) {
   }
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geometry.computeVertexNormals()
+  // Reuse the same vertices and height field for a coarser mesh in the distant view.
+  const fullIndex = geometry.getIndex()!,
+    coarseIndices: number[] = []
+  for (let row = 0; row < 250; row += 2)
+    for (let col = 0; col < 320; col += 2) {
+      const a = row * 321 + col,
+        b = a + 642
+      coarseIndices.push(a, b, a + 2, b, b + 2, a + 2)
+    }
+  const coarseIndex = new T.Uint32BufferAttribute(coarseIndices, 1)
+  const plants: T.InstancedMesh[] = []
+  let coarse = false
   const texture = groundTexture()
   const ground = new T.Mesh(
     geometry,
@@ -138,6 +150,7 @@ void main(){
       mesh.setColorAt(i, new T.Color().setScalar(0.6 + rand() * 0.4))
     })
     mesh.receiveShadow = true
+    plants.push(mesh)
     scene.add(mesh)
   }
   plant(new T.ConeGeometry(0.64, 1.45, 7).translate(0, 0.98, 0), forest, '#37553e')
@@ -158,6 +171,13 @@ void main(){
   return {
     ground,
     water,
+    setDistant(value: boolean) {
+      if (value === coarse) return
+      coarse = value
+      geometry.setIndex(coarse ? coarseIndex : fullIndex)
+      for (const m of plants)
+        m.count = coarse ? Math.ceil(m.instanceMatrix.count * 0.46) : m.instanceMatrix.count
+    },
     tick(t: number) {
       water.material.uniforms.clock!.value = t
     },

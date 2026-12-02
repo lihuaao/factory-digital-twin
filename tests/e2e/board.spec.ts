@@ -6,7 +6,7 @@ test('桌面沙盘支持三维放置、地图编排、撤销及交锋回看', as
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
   })
-  await page.goto('/')
+  await page.goto('/?view=board')
   await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true', {
     timeout: 25000,
   })

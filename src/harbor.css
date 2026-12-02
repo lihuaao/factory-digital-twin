@@ -1,0 +1,545 @@
+.harbor {
+  --glass: #102726ed;
+  --line: #c6d5bc37;
+  --warm: #f3cc84;
+  --soft: #acc1b8;
+  font-family: Inter, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  color: #f1f2e8;
+}
+.harbor button,
+.harbor select,
+.harbor input:not([type='range']) {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #203632;
+  color: inherit;
+}
+.harbor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.harbor button[aria-pressed='true'] {
+  color: #ffe2a2;
+  border-color: #deb56e;
+  background: #45503b;
+}
+.harbor button.primary {
+  background: #eacc8a;
+  color: #1c2925;
+  border-color: transparent;
+  font-weight: 650;
+}
+.harbor small,
+.harbor .subtle {
+  color: var(--soft);
+}
+.harbor-head,
+.harbor-rail,
+.harbor-controls,
+.harbor-footer,
+.harbor-scrim {
+  position: absolute;
+}
+.harbor-head {
+  inset: 0 0 auto;
+  z-index: 3;
+  height: 76px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(180deg, #0b211ff9, #102826cc);
+  border-bottom: 1px solid var(--line);
+}
+.harbor-head nav,
+.harbor-identity,
+.harbor-score,
+.camera-bar,
+.time-bar,
+.dialog-tools,
+.hs-actions,
+.map-bottom,
+.harbor-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.harbor-identity {
+  gap: 13px;
+}
+.harbor-emblem {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #c7a86a;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--warm);
+}
+.harbor-identity small,
+.dialog-title small,
+.result-banner small {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #c2cfbe;
+}
+.harbor-identity h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.harbor-score {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  gap: 18px;
+}
+.harbor-score span {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+}
+.harbor-score b,
+.result-banner strong {
+  font:
+    600 30px/1.2 Consolas,
+    monospace;
+}
+.harbor-score i {
+  color: var(--soft);
+  font-style: normal;
+}
+.harbor .blue {
+  color: #a1e9f0;
+}
+.harbor .red {
+  color: #ffae96;
+}
+.harbor-rail {
+  top: 92px;
+  bottom: 48px;
+  width: clamp(220px, 16.8vw, 300px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  scrollbar-width: thin;
+  pointer-events: none;
+}
+.harbor-rail > * {
+  pointer-events: auto;
+  flex: none;
+}
+.harbor-rail.left {
+  left: 18px;
+}
+.harbor-rail.right {
+  right: 18px;
+}
+.harbor-card,
+.time-bar,
+.camera-bar,
+.harbor-msg,
+.harbor-dialog {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 16px #04141244;
+  border-radius: 5px;
+}
+.harbor-card {
+  padding: 11px 12px;
+}
+.harbor-card.objective {
+  border-top: 2px solid #e2ba71;
+}
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 22px;
+}
+.card-title > svg {
+  width: 16px;
+  color: var(--warm);
+}
+.card-title small,
+.card-title button {
+  margin-left: auto;
+  font-size: 10px;
+}
+.stage-name {
+  font-size: 21px;
+  font-weight: 600;
+  margin: 12px 0 3px;
+}
+.goal-text,
+.subtle {
+  font-size: 12px;
+  line-height: 1.65;
+  color: #c6d3ca;
+}
+.goal-text {
+  padding: 5px 0;
+}
+.step-track {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+.step-track span {
+  flex: 1;
+  font-size: 10px;
+  padding-top: 4px;
+  color: #9eb4a9;
+  border-top: 2px solid #526761;
+}
+.step-track .active {
+  border-color: var(--warm);
+  color: var(--warm);
+}
+.hs-switch,
+.harbor-kinds {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+}
+.hs-switch {
+  grid-template-columns: 1fr 1fr 1.5fr;
+}
+.harbor-kinds {
+  grid-template-columns: 1fr 1fr;
+}
+.harbor-kinds button,
+.hs-switch button {
+  padding: 6px 3px;
+}
+.harbor .block {
+  width: 100%;
+}
+.harbor-roster {
+  max-height: 22vh;
+  overflow: auto;
+}
+.harbor-roster button,
+.harbor .site-row,
+.harbor .save-row {
+  display: flex;
+  justify-content: start;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  background: transparent;
+  text-align: left;
+  min-height: 32px;
+}
+.harbor-roster button[aria-pressed='true'] {
+  background: #49625466;
+}
+.harbor-roster small,
+.site-row small,
+.save-row span {
+  margin-left: auto;
+  font-size: 10px;
+}
+.hs-actions {
+  margin-top: 10px;
+}
+.hs-actions button {
+  flex: 1;
+}
+.harbor-map {
+  width: 100%;
+  height: clamp(100px, 14vh, 180px);
+  display: block;
+  background: #193739;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  margin: 8px 0;
+}
+.harbor-map text {
+  font:
+    9px 'Microsoft YaHei',
+    sans-serif;
+  fill: #fff6d7;
+  paint-order: stroke;
+  stroke: #263735;
+  stroke-width: 2px;
+  pointer-events: none;
+}
+.map-bottom {
+  justify-content: space-between;
+  font-size: 10px;
+}
+.map-bottom button,
+.card-title button {
+  padding: 3px 5px;
+  font-weight: 400;
+}
+.harbor .site-row {
+  padding: 6px 2px;
+  font-size: 12px;
+}
+.site-row > span,
+.event-row time,
+.text-action {
+  color: var(--warm);
+}
+.event-row time {
+  font:
+    11px Consolas,
+    monospace;
+}
+.event-row svg {
+  margin-left: auto;
+}
+.harbor .text-action {
+  color: var(--warm);
+  width: 100%;
+  margin-top: 8px;
+}
+.harbor-controls {
+  bottom: 43px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(54vw, 880px);
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  pointer-events: none;
+}
+.harbor-controls > * {
+  pointer-events: auto;
+}
+.camera-bar,
+.time-bar,
+.harbor-msg {
+  padding: 6px 8px;
+}
+.camera-bar {
+  gap: 4px;
+}
+.camera-bar i {
+  height: 15px;
+  border-left: 1px solid var(--line);
+  margin: 0 3px;
+}
+.time-bar {
+  width: 100%;
+}
+.time-bar time {
+  font:
+    600 15px Consolas,
+    monospace;
+  white-space: nowrap;
+}
+.time-bar small {
+  font-size: 10px;
+}
+.time-bar input {
+  accent-color: var(--warm);
+  min-width: 35px;
+  flex: 1;
+}
+.time-bar select {
+  padding: 4px;
+}
+.harbor-msg {
+  font-size: 12px;
+  color: #ffe1a3;
+  gap: 5px;
+}
+.harbor-footer {
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px;
+  font-size: 10px;
+  background: #102421dd;
+  color: var(--soft);
+}
+.harbor-footer a {
+  margin-left: 15px;
+}
+.harbor-site-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: #263328c9;
+  color: #ffe5ad;
+  border-bottom: 1px solid #eaca91aa;
+  padding: 3px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.harbor .atlas-label {
+  padding: 3px 5px;
+  font-size: 10px;
+}
+.harbor-scrim {
+  inset: 0;
+  z-index: 8;
+  background: #0918159c;
+  display: grid;
+  place-items: center;
+}
+.harbor-dialog {
+  width: min(700px, 83vw);
+  max-height: 87vh;
+  overflow: auto;
+  background: #172d29;
+  border-top: 2px solid var(--warm);
+  padding: 20px 24px;
+}
+.harbor-dialog.maps {
+  width: min(850px, 78vw);
+}
+.dialog-title,
+.result-banner,
+.review-list > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.dialog-title {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.dialog-title h2 {
+  font-size: 23px;
+}
+.harbor-dialog h3 {
+  font-size: 15px;
+  margin: 15px 0 8px;
+}
+.large-map-wrap {
+  margin-top: 10px;
+}
+.harbor-map.large {
+  height: clamp(260px, 48vh, 540px);
+}
+.dialog-tools {
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.dialog-tools input:not([type='file']) {
+  flex: 1;
+  padding: 7px;
+}
+.preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.preset-grid button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  justify-content: start;
+  padding: 12px;
+}
+.preset-grid small {
+  grid-column: 2;
+}
+.save-row {
+  margin: 7px 0;
+}
+.files {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.result-banner {
+  padding: 14px 16px;
+  margin-top: 14px;
+  background: #2a433a;
+  border-left: 3px solid var(--warm);
+}
+.result-banner h3 {
+  margin: 3px 0;
+  font-size: 22px;
+}
+.result-banner strong {
+  color: var(--warm);
+}
+.comparison {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 12px 0;
+}
+.comparison td,
+.comparison th {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.comparison thead {
+  color: var(--soft);
+}
+.review-list {
+  max-height: 33vh;
+  overflow: auto;
+}
+.review-list > div {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.review-list time {
+  color: var(--warm);
+  font:
+    12px Consolas,
+    monospace;
+}
+.review-list > div > span {
+  flex: 1;
+}
+.review-list button {
+  font-size: 11px;
+}
+.harbor-dialog .subtle {
+  margin: 7px 0;
+}
+.harbor-map [data-node],
+.harbor-map [data-unit] {
+  cursor: grab;
+}
+@media (max-height: 800px) {
+  .harbor-head {
+    height: 60px;
+  }
+  .harbor-rail {
+    top: 70px;
+    bottom: 33px;
+    gap: 7px;
+  }
+  .harbor-card {
+    padding: 8px 10px;
+  }
+  .harbor-controls {
+    bottom: 35px;
+  }
+  .harbor-roster {
+    max-height: 17vh;
+  }
+  .harbor .site-row {
+    min-height: 25px;
+  }
+  .harbor-map {
+    height: 103px;
+  }
+}
+
+.score-rule {
+  font-size: 11px;
+}

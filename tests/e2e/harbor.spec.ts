@@ -1,0 +1,107 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+async function xy(map: Locator, x: number, z: number) {
+  return map.evaluate(
+    (el, [xx, zz]) => {
+      const p = new DOMPoint(xx, zz).matrixTransform(
+        (el as unknown as SVGSVGElement).getScreenCTM()!,
+      )
+      return { x: p.x, y: p.y }
+    },
+    [x, z],
+  )
+}
+async function start(page: Page) {
+  await page.goto('/')
+  await expect(page.getByTestId('harbor-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 25000,
+  })
+}
+test.use({ viewport: { width: 1600, height: 900 }, reducedMotion: 'reduce' })
+test('从交接复制、手工改线使胜负翻转，存档导出后可在新的浏览器重现', async ({ page, browser }) => {
+  test.setTimeout(110000)
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await start(page)
+  await page.screenshot({ path: 'test-results/harbor-desktop.png' })
+  await page.getByRole('button', { name: '复盘', exact: true }).click()
+  await expect(page.locator('.result-banner')).toContainText('蓝方获胜')
+  await page.getByRole('button', { name: /从 .*B-01 接走信标 复制/ }).click()
+  await page.getByRole('button', { name: '编辑路线', exact: true }).click()
+  await page.getByRole('button', { name: '展开地图' }).click()
+  const map = page.getByRole('dialog').locator('svg.harbor-map')
+  const p = await xy(map, 0, 100)
+  await page.mouse.click(p.x, p.y)
+  await page.getByRole('button', { name: '完成地图路线' }).click()
+  await page.getByRole('button', { name: '关闭窗口' }).click()
+  await page.getByRole('button', { name: '看结算' }).click()
+  await expect(page.locator('.result-banner')).toContainText('红方获胜')
+  await expect(page.locator('.comparison tbody tr').first()).toContainText('0 ∶ 2')
+  await expect(page.locator('.comparison tbody tr').last()).toContainText('2 ∶ 1')
+  await expect(page.getByText(/两局首次事件分歧/)).toBeVisible()
+  await page.screenshot({ path: 'test-results/harbor-comparison.png' })
+  await page.getByRole('button', { name: '关闭窗口' }).click()
+  await page.getByRole('button', { name: '剧本库', exact: true }).click()
+  await page.getByRole('textbox', { name: '存档名称' }).fill('外湾支线')
+  await page.getByRole('button', { name: '保存当前剧本' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 JSON' }).click()
+  const raw = await readFile((await (await download).path())!)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '外湾支线' })).toBeVisible()
+  await page.getByRole('button', { name: '复盘', exact: true }).click()
+  await expect(page.locator('.comparison tbody tr')).toHaveCount(2)
+  const other = await browser.newContext()
+  try {
+    const fresh = await other.newPage()
+    await fresh.goto(page.url())
+    await fresh.getByRole('button', { name: '剧本库', exact: true }).click()
+    await fresh
+      .getByLabel('导入剧本文件')
+      .setInputFiles({ name: 'relay.json', mimeType: 'application/json', buffer: raw })
+    await expect(fresh.getByRole('heading', { name: '外湾支线' })).toBeVisible()
+    await fresh.getByRole('button', { name: '看结算' }).click()
+    await expect(fresh.locator('.comparison')).toContainText('0 ∶ 2')
+  } finally {
+    await other.close()
+  }
+  expect(errors).toEqual([])
+})
+test('拖动已有路线节点、成组部署和撤销重做，定位后返回镜头', async ({ page }) => {
+  test.setTimeout(90000)
+  await start(page)
+  await page.getByRole('button', { name: /B-02.*巡航舰队/ }).click()
+  await page.getByRole('button', { name: '编辑路线', exact: true }).click()
+  await page.getByRole('button', { name: '展开地图' }).click()
+  const map = page.getByRole('dialog').locator('svg.harbor-map')
+  const node = await map.locator('[data-node]').first().boundingBox()
+  expect(node).toBeTruthy()
+  const q = await xy(map, -140, -85)
+  await page.mouse.move(node!.x + node!.width / 2, node!.y + node!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(q.x, q.y, { steps: 4 })
+  await page.mouse.up()
+  await page.getByRole('button', { name: '完成地图路线' }).click()
+  const a = await xy(map, -207, -100),
+    b = await xy(map, -175, -72)
+  await page.keyboard.down('Shift')
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move(b.x, b.y, { steps: 3 })
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await page.getByRole('button', { name: '记为编队模板' }).click()
+  await page.getByRole('button', { name: '放置模板' }).click()
+  const w = await xy(map, -210, 18)
+  await page.mouse.click(w.x, w.y)
+  await page.getByRole('button', { name: '关闭窗口' }).click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toBeVisible()
+  await page.getByRole('button', { name: '撤销', exact: true }).click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '重做', exact: true }).click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toBeVisible()
+  await page.getByRole('button', { name: '定位下一事件' }).click()
+  await page.getByRole('button', { name: '返回镜头' }).click()
+  await page.getByRole('button', { name: '扩展地图', exact: true }).click()
+  await expect(page.getByRole('button', { name: /外湾补给港/ })).toBeVisible()
+})

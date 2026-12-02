@@ -140,3 +140,27 @@ export function buildFormation(unit: Formation) {
   group.traverse((obj) => (obj.userData.formationId = unit.id))
   return group
 }
+
+// One draw call for the whole formation when individual model parts are too small to see.
+export function buildDistantFormation(unit: Formation, members: T.Object3D[]) {
+  const outline =
+    unit.kind === 'wing'
+      ? new T.ConeGeometry(3.4, 9, 3).rotateX(Math.PI / 2)
+      : unit.kind === 'fleet'
+        ? new T.SphereGeometry(1, 5, 3).scale(2, 1, 5)
+        : unit.kind === 'walkers'
+          ? new T.CapsuleGeometry(0.65, 1.5, 1, 4)
+          : new T.BoxGeometry(3.2, 2, 5)
+  const color = unit.team === 'blue' ? '#75a4ae' : '#bd8773'
+  const mesh = new T.InstancedMesh(outline, new T.MeshLambertMaterial({ color }), members.length)
+  const pose = new T.Object3D()
+  members.forEach((member, i) => {
+    pose.position.copy(member.position)
+    pose.position.y = 1
+    pose.updateMatrix()
+    mesh.setMatrixAt(i, pose.matrix)
+  })
+  mesh.visible = false
+  mesh.userData.formationId = unit.id
+  return mesh
+}

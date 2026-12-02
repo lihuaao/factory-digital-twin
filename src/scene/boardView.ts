@@ -11,8 +11,15 @@ import {
 } from '../domain/battleBoard'
 import type { Point2 } from '../domain/scenario'
 import { buildCoast } from './boardCoast'
-import { buildFormation, teamColor } from './boardActors'
+import { buildFormation, buildDistantFormation, teamColor } from './boardActors'
+import { buildHarborSites } from './harborSites'
+import type { MatchFrame, Site } from '../domain/harborMatch'
 export interface BoardView {
+  places?: Site[]
+  matchFrame?: MatchFrame
+  highlighted?: string[]
+  playing?: boolean
+  recentEnds?: Frame['events']
   bounds: MapBounds
   formations: Formation[]
   time: number
@@ -93,7 +100,7 @@ export function createBoardView(
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFSoftShadowMap
+  renderer.shadowMap.type = T.PCFShadowMap
   renderer.domElement.setAttribute('aria-label', '海湾三维编排地图')
   container.appendChild(renderer.domElement)
   const camera = new T.PerspectiveCamera(43, 1, 0.5, 1700)
@@ -121,7 +128,14 @@ export function createBoardView(
   container.appendChild(labels)
   const models = new Map<
     string,
-    { root: T.Group; label: HTMLButtonElement; line?: T.Line; signature: string }
+    {
+      root: T.Group
+      label: HTMLButtonElement
+      line?: T.Line
+      signature: string
+      kind: Kind
+      distant: T.InstancedMesh
+    }
   >()
   const ring = new T.Mesh(
     new T.RingGeometry(7.1, 7.45, 64),
@@ -241,6 +255,8 @@ export function createBoardView(
     let item = models.get(unit.id)
     if (!item) {
       const root = buildFormation(unit)
+      const distant = buildDistantFormation(unit, root.children)
+      root.add(distant)
       actors.add(root)
       const label = document.createElement('button')
       label.type = 'button'
@@ -249,7 +265,7 @@ export function createBoardView(
       label.title = '选择 ' + unit.id
       label.addEventListener('click', () => onSelect(unit.id))
       labels.appendChild(label)
-      item = { root, label, signature: '' }
+      item = { root, label, signature: '', kind: unit.kind, distant }
       models.set(unit.id, item)
     }
     return item
@@ -295,6 +311,70 @@ export function createBoardView(
       draftView.add(dot)
     }
   }
+  let landmarks: ReturnType<typeof buildHarborSites> | undefined, lastPlaces: Site[] | undefined
+  let siteLabels: HTMLSpanElement[] = []
+  const cargo = [0, 1].map(() => {
+    const mesh = new T.Mesh(
+      new T.OctahedronGeometry(1.7),
+      new T.MeshBasicMaterial({ color: '#ffe9a0', toneMapped: false }),
+    )
+    mesh.visible = false
+    scene.add(mesh)
+    return mesh
+  })
+  function renderMission(s: BoardView) {
+    if (!s.matchFrame || !s.places) return
+    if (s.places !== lastPlaces) {
+      if (landmarks) {
+        scene.remove(landmarks.root)
+        release(landmarks.root)
+      }
+      siteLabels.forEach((el) => el.remove())
+      landmarks = buildHarborSites(s.places)
+      scene.add(landmarks.root)
+      lastPlaces = s.places
+      siteLabels = s.places.map((site) => {
+        const el = document.createElement('span')
+        el.className = 'harbor-site-tag'
+        el.textContent = site.name
+        labels.appendChild(el)
+        return el
+      })
+    }
+    landmarks?.tick(s.matchFrame, s.time)
+    s.places.forEach((site, i) => {
+      const [x, z] = site.p
+      vec.set(x, Math.max(0, elevation(x, z)) + 17, z).project(camera)
+      const el = siteLabels[i]!
+      el.hidden = !s.labels || Math.abs(vec.x) > 1 || Math.abs(vec.y) > 1 || Math.abs(vec.z) > 1
+      el.style.left = `${(vec.x + 1) * 50}%`
+      el.style.top = `${(1 - vec.y) * 50}%`
+    })
+    for (const [i, side] of (['blue', 'red'] as const).entries()) {
+      const pp = s.matchFrame[side],
+        spot = s.places.find((site) => site.id === pp.port),
+        unit = s.formations.find((u) => u.id === pp.carrier),
+        pos = unit && atTime(unit, s.time),
+        token = cargo[i]!
+      if (pp.stage === 'sailing') {
+        const ship = s.formations.find(
+          (u) => u.team === side && u.kind === 'fleet' && s.frame.strength[u.id],
+        )
+        const onDeck = ship && atTime(ship, s.time)
+        token.visible = !!onDeck
+        if (onDeck) token.position.set(onDeck.x, onDeck.y + 5, onDeck.z)
+        continue
+      }
+      token.visible = pp.stage === 'waiting' || pp.stage === 'carrying'
+      if (pp.stage === 'waiting' && spot) {
+        const [x, z] = spot.p
+        token.position.set(x, 5, z)
+      } else if (pos) {
+        token.position.set(pos.x, pos.y + 5, pos.z)
+      }
+      token.rotation.y = s.time * 1.6
+    }
+  }
   function drawEffects(s: BoardView) {
     let n = 0
     const sprite = (mat: number, x: number, y: number, z: number, scale: number) => {
@@ -309,6 +389,23 @@ export function createBoardView(
       p.position.set(x, y, z)
       p.scale.setScalar(scale)
     }
+    if (s.matchFrame && s.effects && camera.position.distanceTo(orbit.target) < 200)
+      for (const u of s.formations) {
+        if (u.kind !== 'convoy' || !s.frame.strength[u.id]) continue
+        const p = atTime(u, s.time),
+          q = atTime(u, s.time + 0.1)
+        if (!p || !q || Math.hypot(p.x - q.x, p.z - q.z) < 0.02) continue
+        for (let k = 0; k < 3; k++) {
+          const f = (s.time * 1.2 + k / 3) % 1
+          sprite(
+            2,
+            p.x - Math.sin(p.heading) * (3 + 5 * f),
+            p.y + f * 2.2,
+            p.z - Math.cos(p.heading) * (3 + 5 * f),
+            1.4 + 2 * f,
+          )
+        }
+      }
     if (s.effects)
       s.frame.contacts.forEach(({ a, b }, index) => {
         const one = models.get(a)?.root.position,
@@ -352,14 +449,31 @@ export function createBoardView(
           )
         }
       })
+    if (s.effects && s.recentEnds)
+      for (const event of s.recentEnds) {
+        const age = s.time - event.time
+        if (age < 0 || age >= 3) continue
+        const [id] = event.text.split(' '),
+          unit = s.formations.find((u) => u.id === id)
+        const pos = unit && atTime(unit, event.time)
+        if (!pos) continue
+        for (let i = 0; i < 3; i++)
+          sprite(2, pos.x + age + i, pos.y + 3 + age * 2 + i, pos.z + i, (3 + i) * (1 - age / 3))
+      }
     for (; n < particles.length; n++) particles[n]!.visible = false
   }
+  const benchmark = new URLSearchParams(location.search).has('profile')
+  let measuredPlayback = false
+  let lastRender = 0
+  let slowFrames = 0
+  let sampledFrames = 0
+  const fullRatio = Math.min(devicePixelRatio, 1.5)
   let raf = 0,
     lastPaint = -100
   let lastView: BoardView | undefined
   function paint(now: number) {
     raf = requestAnimationFrame(paint)
-    if (document.hidden || now - lastPaint < 32) return
+    if (document.hidden || (!lastView?.matchFrame && now - lastPaint < 32)) return
     lastPaint = now
     const s = read()
     orbit.update()
@@ -384,10 +498,16 @@ export function createBoardView(
     }
     orbit.update()
     camera.updateMatrixWorld()
+    coast.setDistant(
+      !!s.matchFrame && s.formations.length >= 16 && camera.position.distanceTo(orbit.target) > 180,
+    )
     coast.tick(s.time)
+    renderMission(s)
+    const labelCells = new Map<string, HTMLElement>()
+    const roadUsers: { team: string; x: number; z: number }[] = []
     ring.visible = false
     for (const [id, m] of models)
-      if (!s.formations.some((u) => u.id === id)) {
+      if (!s.formations.some((u) => u.id === id && u.kind === m.kind)) {
         actors.remove(m.root)
         release(m.root)
         if (m.line) {
@@ -405,12 +525,40 @@ export function createBoardView(
       m.label.hidden = true
       if (!p || !m.root.visible) continue
       m.root.position.set(p.x, p.y, p.z)
-      m.root.rotation.y = p.heading
+      let heading = p.heading
+      if (s.matchFrame) {
+        const prior = atTime(u, Math.max(u.orders[0]!.at, s.time - 0.35)),
+          next = atTime(u, s.time + 0.35)
+        if (prior && next && Math.hypot(next.x - prior.x, next.z - prior.z) > 0.03)
+          heading = Math.atan2(next.x - prior.x, next.z - prior.z)
+      }
+      // Keep adjacent friendly road users visually legible. Scoring always uses the route center.
+      if (s.matchFrame && (u.kind === 'convoy' || u.kind === 'walkers')) {
+        for (const leader of roadUsers) {
+          if (leader.team !== u.team) continue
+          const separation = Math.hypot(p.x - leader.x, p.z - leader.z)
+          if (separation >= 8) continue
+          const offset = (8 - separation) * 0.46
+          m.root.position.x += Math.cos(heading) * offset
+          m.root.position.z -= Math.sin(heading) * offset
+          break
+        }
+        roadUsers.push({ team: u.team, x: p.x, z: p.z })
+      }
+      m.root.rotation.y = heading
       const after = atTime(u, s.time + 0.25)!
       const moving = Math.hypot(after.x - p.x, after.z - p.z) > 0.01
-      const sin = Math.sin(p.heading),
-        cos = Math.cos(p.heading)
+      const sin = Math.sin(heading),
+        cos = Math.cos(heading)
+      const distant =
+        !!s.matchFrame &&
+        s.formations.length >= 16 &&
+        camera.position.distanceTo(m.root.position) > 180
+      m.distant.visible = distant
       for (const [member, child] of m.root.children.entries()) {
+        if (child === m.distant) continue
+        child.visible = !distant
+        if (distant) continue
         const phase = s.time * 6 + member * 1.8
         const wx = p.x + child.position.x * cos + child.position.z * sin
         const wz = p.z - child.position.x * sin + child.position.z * cos
@@ -439,7 +587,21 @@ export function createBoardView(
         m.label.hidden = false
         m.label.style.left = `${(vec.x + 1) * 50}%`
         m.label.style.top = `${(1 - vec.y) * 50}%`
-        m.label.classList.toggle('selected', u.id === s.selected)
+        m.label.classList.toggle('selected', u.id === s.selected || !!s.highlighted?.includes(u.id))
+        if (s.matchFrame) {
+          const far = camera.position.distanceTo(orbit.target) > 340
+          const key = u.team + Math.round(vec.x * 9) + '/' + Math.round(vec.y * 7)
+          const other = labelCells.get(key)
+          const glyph = { convoy: '▣', walkers: '♟', fleet: '⚓', wing: '✈' }[u.kind]
+          m.label.textContent = `${glyph} ${u.id}`
+          m.label.dataset.count = '1'
+          if (far && other && u.id !== s.selected) {
+            m.label.hidden = true
+            const count = Number(other.dataset.count) + 1
+            other.dataset.count = String(count)
+            other.textContent = other.textContent!.split(' ×')[0] + ' ×' + count
+          } else labelCells.set(key, m.label)
+        }
         m.label.classList.toggle(
           'engaged',
           s.frame.contacts.some((c) => c.a === u.id || c.b === u.id),
@@ -449,11 +611,71 @@ export function createBoardView(
     }
     drawEffects(s)
     drawDraft(s)
+    const dense = !!s.matchFrame && s.formations.length >= 16
+    const gap = now - lastRender
+    if (dense && s.playing && measuredPlayback) {
+      sampledFrames++
+      if (gap > 29) slowFrames++
+      if (sampledFrames >= 24) {
+        if (slowFrames >= 4 && renderer.getPixelRatio() > 0.55)
+          renderer.setPixelRatio(
+            Math.max(0.55, renderer.getPixelRatio() * (slowFrames >= 15 ? 0.73 : 0.86)),
+          )
+        slowFrames = sampledFrames = 0
+      }
+    } else {
+      slowFrames = sampledFrames = 0
+    }
+    if (!dense && renderer.getPixelRatio() !== fullRatio) {
+      renderer.setPixelRatio(fullRatio)
+    }
+    renderer.shadowMap.enabled =
+      !dense || (camera.position.distanceTo(orbit.target) < 130 && renderer.getPixelRatio() >= 0.85)
     renderer.render(scene, camera)
+    if (benchmark && s.playing && measuredPlayback && lastRender)
+      performance.measure('harbor-frame', { start: lastRender, end: now })
+    measuredPlayback = !!s.playing
+    lastRender = now
   }
   raf = requestAnimationFrame(paint)
+  let savedCamera: { eye: T.Vector3; target: T.Vector3; following: boolean; id: string } | undefined
   return {
     home,
+    locate([x, z]: Point2) {
+      savedCamera ??= {
+        eye: camera.position.clone(),
+        target: orbit.target.clone(),
+        following,
+        id: followId,
+      }
+      following = false
+      const y = Math.max(0, elevation(x, z))
+      orbit.target.set(x, y + 2, z)
+      camera.position.set(x + 30, y + 29, z + 45)
+      orbit.update()
+    },
+    back() {
+      if (!savedCamera) return
+      camera.position.copy(savedCamera.eye)
+      orbit.target.copy(savedCamera.target)
+      following = savedCamera.following
+      followId = savedCamera.id
+      previousFocus.copy(orbit.target)
+      savedCamera = undefined
+      orbit.update()
+    },
+    screenHint([x, z]: Point2) {
+      vec.set(x, Math.max(0, elevation(x, z)) + 4, z).project(camera)
+      if (vec.z > 1 || vec.z < -1) return '后方'
+      if (vec.x < -0.67) return '左侧'
+      if (vec.x > 0.67) return '右侧'
+      if (vec.y > 0.77) return '上方'
+      if (vec.y < -0.7) return '下方'
+      return ''
+    },
+    distanceTo([x, z]: Point2) {
+      return camera.position.distanceTo(new T.Vector3(x, elevation(x, z), z))
+    },
     follow,
     dispose() {
       cancelAnimationFrame(raf)
