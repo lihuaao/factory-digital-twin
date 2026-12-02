@@ -1,6 +1,7 @@
+import { env } from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
 
-const production = !!process.env.CI
+const production = !!env.CI
 const baseURL = production ? 'http://127.0.0.1:4173' : 'http://127.0.0.1:5173'
 
 export default defineConfig({
