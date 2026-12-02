@@ -1,0 +1,779 @@
+.mountain-screen {
+  --accent: #6cd8ff;
+  --panel: rgba(7, 27, 43, 0.87);
+  --line: rgba(123, 200, 231, 0.2);
+  --muted: #91aaba;
+}
+.mountain-screen .screen-header {
+  height: 94px;
+  background: linear-gradient(180deg, #061524eb, #081b2c80);
+}
+.mountain-screen .screen-heading h1 {
+  font-size: 25px;
+  letter-spacing: 8px;
+}
+.mountain-screen .screen-vignette {
+  background:
+    linear-gradient(180deg, #041627cf, transparent 28%, transparent 65%, #041322d9),
+    linear-gradient(90deg, #06172580, transparent 32%, transparent 68%, #06172580);
+}
+.mountain-screen .hud-column {
+  width: 270px;
+  top: 114px;
+  bottom: 58px;
+  gap: 14px;
+}
+.mountain-screen .hud-left {
+  left: 22px;
+}
+.mountain-screen .hud-right {
+  right: 22px;
+}
+.mountain-screen .hud-panel {
+  border-radius: 0;
+  background: linear-gradient(100deg, #071a2be0, #0a263bcc);
+  backdrop-filter: blur(14px);
+}
+.mountain-screen .hud-panel:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 14px;
+  height: 14px;
+  border-right: 1px solid #74d9ff80;
+  border-bottom: 1px solid #74d9ff80;
+  pointer-events: none;
+}
+.mountain-screen .panel-heading {
+  height: 41px;
+  background: linear-gradient(90deg, #6bd9ff08, transparent);
+  padding: 0 14px;
+}
+.mountain-screen .panel-heading > span {
+  font-size: 11px;
+}
+.mountain-screen .panel-heading small {
+  font-size: 8px;
+  letter-spacing: 0.5px;
+}
+.terrain-caption {
+  position: absolute;
+  top: 134px;
+  left: 325px;
+  pointer-events: none;
+}
+.terrain-caption .eyebrow {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.terrain-caption h2 {
+  margin: 12px 0;
+  font-size: 21px;
+  font-weight: 400;
+  letter-spacing: 4px;
+  color: #e7f3f9;
+  text-shadow: 0 2px 12px #0007;
+}
+.terrain-caption > div {
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: #b9c9cd;
+}
+.scenario-overview {
+  padding: 18px 16px;
+}
+.scenario-total {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.scenario-total > strong {
+  font-size: 43px;
+  font-weight: 450;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.scenario-total > span {
+  font-size: 11px;
+}
+.scenario-total small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+  margin-top: 7px;
+}
+.scenario-total .scenario-live {
+  font-size: 9px;
+  background: #68d8ff12;
+  border: 1px solid #68d8ff30;
+  color: #8cdfff;
+  padding: 4px 6px;
+  margin-left: auto;
+}
+.team-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 21px;
+}
+.team-summary > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  flex: 1;
+}
+.team-summary strong {
+  font-size: 17px;
+  line-height: 1;
+  margin-left: auto;
+  font-weight: 500;
+}
+.blue {
+  --team: #5ed4ff;
+}
+.red {
+  --team: #ff7c6b;
+}
+.team-summary i {
+  width: 5px;
+  height: 5px;
+  background: var(--team);
+}
+.team-summary strong {
+  color: var(--team);
+}
+.team-tabs {
+  display: flex;
+  gap: 5px;
+  padding: 10px 12px 5px;
+}
+.team-tabs button {
+  font-size: 10px;
+  color: var(--muted);
+  padding: 6px 11px;
+  flex: 1;
+  border: 1px solid transparent;
+}
+.team-tabs button[aria-pressed='true'] {
+  background: #74c8ec12;
+  border-color: #74c8ec25;
+  color: var(--accent);
+}
+.mountain-assets {
+  padding: 5px;
+}
+.mountain-assets button {
+  padding: 12px 9px;
+  gap: 10px;
+  color: #d5e7ef;
+}
+.mountain-assets button.selected {
+  border-left-color: var(--team);
+  background: linear-gradient(90deg, #6bbbea24, transparent);
+}
+.mountain-assets .asset-name {
+  font-size: 11px;
+}
+.mountain-assets .asset-name small {
+  letter-spacing: 1px;
+  font-size: 8px;
+  color: var(--team);
+}
+.mountain-assets .asset-name small span {
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.unit-icon {
+  color: var(--team);
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  background: #77b7d410;
+  border: 1px solid #7abdd61a;
+}
+.mountain-assets button > svg {
+  color: var(--muted);
+}
+.layer-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 16px;
+}
+.layer-options label {
+  font-size: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #bdd1dc;
+}
+.layer-options input {
+  width: 12px;
+  height: 12px;
+  accent-color: #68c9e8;
+}
+.object-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 17px 15px;
+}
+.object-type {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #67c4e930;
+  background: #67c4e909;
+  color: var(--team);
+}
+.object-heading h2 {
+  font-size: 15px;
+  font-weight: 450;
+  margin: 0 0 7px;
+  letter-spacing: 1px;
+}
+.object-heading > div > span {
+  font-size: 9px;
+  color: var(--muted);
+}
+.object-id {
+  margin: 0 15px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 9px;
+}
+.object-id > span {
+  color: var(--muted);
+}
+.object-id > strong {
+  font-weight: 400;
+  letter-spacing: 1px;
+}
+.object-id > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--accent);
+  padding: 5px 6px;
+  background: #66c7e80d;
+  border: 1px solid #66c7e82b;
+  border-radius: 2px;
+  font-size: 9px;
+}
+.situation-telemetry {
+  margin: 0 15px 16px;
+  gap: 16px 12px;
+}
+.situation-telemetry strong {
+  font-size: 23px;
+  font-weight: 400;
+}
+.situation-telemetry span {
+  font-size: 9px;
+}
+.route-progress {
+  padding: 14px 15px;
+  border-top: 1px solid var(--line);
+}
+.route-progress > span {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+}
+.route-progress strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.route-progress > div {
+  height: 3px;
+  background: #83b7ca22;
+  margin: 10px 0;
+}
+.route-progress i {
+  height: 100%;
+  display: block;
+  background: var(--accent);
+  box-shadow: 0 0 8px #6cd8ff50;
+}
+.route-progress > small {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  color: var(--muted);
+}
+.minimap {
+  display: block;
+  width: 100%;
+  max-height: 185px;
+  padding: 5px;
+}
+.minimap text {
+  font-size: 9px;
+  fill: #87a3b5;
+}
+.map-contour {
+  stroke: #6e948733;
+  stroke-width: 14;
+  fill: none;
+}
+.map-river {
+  stroke: #6eafc835;
+  stroke-width: 6;
+  fill: none;
+}
+.map-route {
+  fill: none;
+  stroke: var(--team);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+.scenario-events {
+  padding: 4px 14px;
+  max-height: 155px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.scenario-events article {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.scenario-events article:last-child {
+  border: 0;
+}
+.scenario-events article > span {
+  color: var(--accent);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+.scenario-events strong {
+  font-size: 10px;
+  font-weight: 450;
+}
+.scenario-events p {
+  font-size: 8px;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.6;
+}
+.mountain-bottom {
+  position: fixed;
+  bottom: 55px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 630px);
+  max-width: 1000px;
+  min-width: 370px;
+  z-index: 6;
+}
+.mountain-bottom .scene-toolbar {
+  position: static;
+  transform: none;
+  width: max-content;
+  margin: 0 auto 13px;
+  border-radius: 3px;
+  padding: 5px;
+  background: #081f32d9;
+}
+.mountain-bottom .scene-toolbar button {
+  padding: 8px 12px;
+  font-size: 10px;
+}
+.playback-panel {
+  background: linear-gradient(90deg, #071a2be8, #0b263be6);
+  border: 1px solid #77bee936;
+  backdrop-filter: blur(16px);
+  padding: 12px 15px;
+  border-radius: 3px;
+}
+.playback-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.play-button {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  width: 30px;
+  height: 32px;
+}
+.replay-button {
+  display: grid;
+  place-items: center;
+  color: #abc5d4;
+}
+.playback-time {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1.2;
+  min-width: 45px;
+}
+.playback-time small {
+  display: block;
+  font-size: 8px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.timeline {
+  flex: 1;
+  min-width: 0;
+  padding-top: 10px;
+}
+.timeline input {
+  height: 4px;
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(90deg, #65d7ff var(--progress), #99c4dd25 var(--progress));
+  border-radius: 2px;
+}
+.timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 14px;
+  background: #8be1ff;
+  border-radius: 1px;
+  box-shadow: 0 0 12px #6ad6ff55;
+}
+.timeline-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: #7c97aa;
+  font-size: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.playback-main select {
+  background: #092237;
+  color: #c2e6f4;
+  font-size: 11px;
+  border: 1px solid #88b8cf36;
+  padding: 5px 2px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.mountain-screen .screen-footer {
+  background: #061727e8;
+  font-size: 8px;
+}
+.mountain-screen .screen-footer a {
+  color: #a8ccde;
+}
+.world-label-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.world-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  color: var(--team);
+  font-size: 10px;
+  letter-spacing: 1px;
+  background: #071d2dd4;
+  border: 1px solid currentColor;
+  padding: 5px 9px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px #0003;
+  transition: none !important;
+}
+.world-label:after {
+  position: absolute;
+  content: '';
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: 14px;
+  background: var(--team);
+  opacity: 0.65;
+}
+.world-label.selected {
+  background: #e1f6ff;
+  color: #103348;
+  box-shadow: 0 0 15px #76ddff60;
+}
+.world-label.red.selected {
+  background: #ffe3dd;
+  color: #63362f;
+}
+.mountain-canvas {
+  z-index: -3;
+}
+@media (min-width: 1800px) {
+  .mountain-screen .hud-column {
+    width: 300px;
+    top: 128px;
+    gap: 18px;
+  }
+  .mountain-screen .hud-left {
+    left: 28px;
+  }
+  .mountain-screen .hud-right {
+    right: 28px;
+  }
+  .terrain-caption {
+    top: 145px;
+    left: 365px;
+  }
+  .mountain-screen .screen-header {
+    height: 104px;
+  }
+  .mountain-screen .panel-heading {
+    height: 46px;
+  }
+  .mountain-assets button {
+    padding: 15px 11px;
+  }
+  .minimap {
+    max-height: 210px;
+  }
+  .mountain-bottom {
+    width: calc(100% - 740px);
+  }
+  .layer-options {
+    padding: 20px 16px;
+  }
+  .scenario-overview {
+    padding: 22px 18px;
+  }
+}
+@media (max-height: 820px) and (min-width: 901px) {
+  .mountain-screen .hud-column {
+    top: 100px;
+    gap: 10px;
+    bottom: 50px;
+    width: 245px;
+  }
+  .mountain-screen .screen-header {
+    height: 82px;
+  }
+  .terrain-caption {
+    top: 118px;
+    left: 300px;
+  }
+  .mountain-screen .panel-heading {
+    height: 34px;
+  }
+  .scenario-overview {
+    padding: 12px;
+  }
+  .scenario-total > strong {
+    font-size: 33px;
+  }
+  .team-summary {
+    margin-top: 14px;
+  }
+  .mountain-assets button {
+    padding: 9px 8px;
+  }
+  .object-heading {
+    padding: 13px;
+  }
+  .situation-telemetry {
+    gap: 10px;
+  }
+  .situation-telemetry strong {
+    font-size: 20px;
+  }
+  .object-id {
+    margin-bottom: 13px;
+  }
+  .minimap {
+    max-height: 150px;
+  }
+  .layer-options {
+    gap: 12px;
+    padding: 12px;
+  }
+  .mountain-bottom {
+    width: calc(100% - 590px);
+  }
+}
+@media (max-width: 1150px) and (min-width: 901px) {
+  .mountain-screen .hud-column {
+    width: 225px;
+  }
+  .terrain-caption {
+    left: 275px;
+  }
+  .terrain-caption h2 {
+    font-size: 17px;
+    letter-spacing: 2px;
+  }
+  .mountain-bottom {
+    width: calc(100% - 530px);
+  }
+  .mountain-screen .screen-heading h1 {
+    font-size: 21px;
+  }
+  .mountain-screen .brand small {
+    font-size: 6px;
+  }
+  .playback-main {
+    gap: 7px;
+  }
+  .timeline-ticks span:nth-child(even) {
+    display: none;
+  }
+  .object-heading h2 {
+    font-size: 13px;
+  }
+  .mountain-assets .asset-name {
+    font-size: 10px;
+  }
+}
+@media (max-width: 900px) {
+  .mountain-screen .screen-header {
+    height: 88px;
+  }
+  .mountain-screen .screen-heading h1 {
+    font-size: 21px;
+    letter-spacing: 4px;
+  }
+  .mountain-screen .screen-heading .eyebrow {
+    font-size: 7px;
+    letter-spacing: 1px;
+  }
+  .mountain-screen .hud-column {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    width: auto;
+    gap: 12px;
+  }
+  .mountain-screen .hud-left {
+    margin: calc(61dvh - 88px) 16px 12px;
+  }
+  .mountain-screen .hud-right {
+    margin: 0 16px 185px;
+  }
+  .terrain-caption {
+    left: 24px;
+    top: 116px;
+  }
+  .terrain-caption h2 {
+    font-size: 18px;
+    letter-spacing: 2px;
+  }
+  .mountain-assets {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .mountain-assets button {
+    padding: 12px 8px;
+  }
+  .mountain-assets .asset-name small span {
+    display: none;
+  }
+  .mountain-screen .hud-panel {
+    background: #071a2bf0;
+  }
+  .situation-telemetry {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .minimap {
+    max-height: 230px;
+  }
+  .mountain-bottom {
+    width: calc(100% - 24px);
+    min-width: 0;
+    bottom: 44px;
+  }
+  .mountain-bottom .scene-toolbar {
+    margin-bottom: 8px;
+    padding: 3px;
+  }
+  .mountain-bottom .scene-toolbar button {
+    padding: 8px 10px;
+  }
+  .playback-panel {
+    padding: 10px;
+  }
+  .playback-main {
+    gap: 9px;
+  }
+  .playback-time {
+    font-size: 12px;
+    min-width: 38px;
+  }
+  .timeline-ticks {
+    font-size: 6px;
+  }
+  .timeline-ticks span:nth-child(even) {
+    display: none;
+  }
+  .layer-options {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .mountain-screen .screen-footer > span {
+    font-size: 7px;
+  }
+  .mountain-screen .screen-footer a {
+    font-size: 8px;
+  }
+  .situation-telemetry strong {
+    font-size: 20px;
+  }
+  .mountain-screen .panels-hidden {
+    height: 100dvh;
+  }
+  .world-label {
+    font-size: 8px;
+    padding: 4px 6px;
+  }
+}
+@media (max-width: 430px) {
+  .mountain-screen .screen-heading h1 {
+    font-size: 19px;
+    letter-spacing: 3px;
+  }
+  .mountain-screen .screen-heading .eyebrow {
+    font-size: 6px;
+  }
+  .layer-options {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mountain-assets .asset-name {
+    font-size: 10px;
+  }
+  .mountain-assets .unit-icon {
+    width: 25px;
+    height: 25px;
+  }
+  .mountain-assets button {
+    gap: 7px;
+  }
+  .situation-telemetry strong {
+    font-size: 18px;
+  }
+  .situation-telemetry span {
+    font-size: 8px;
+  }
+  .mountain-screen .screen-footer i {
+    display: none;
+  }
+  .terrain-caption h2 {
+    font-size: 16px;
+  }
+}

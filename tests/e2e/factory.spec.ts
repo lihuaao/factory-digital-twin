@@ -4,7 +4,7 @@ test('三维场景启动，设备选择、故障告警、确认与恢复形成�
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.clock.install({ time: new Date('2026-12-01T08:00:00+08:00') })
-  await page.goto('/')
+  await page.goto('/?view=factory')
   await expect(page.getByRole('heading', { name: '产线运行总览' })).toBeVisible()
   await expect(page.getByTestId('factory-scene')).toHaveAttribute('data-ready', 'true')
   await expect(page.getByTestId('factory-scene').locator('canvas')).toBeVisible()
@@ -51,7 +51,7 @@ test('三维场景启动，设备选择、故障告警、确认与恢复形成�
 
 test('暂停演示冻结数据，学习手册可关闭，移动端无横向溢出', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-01T08:00:00+08:00') })
-  await page.goto('/')
+  await page.goto('/?view=factory')
   await page.clock.pauseAt(new Date('2026-12-01T09:00:00+08:00'))
   await page.getByRole('button', { name: '暂停演示', exact: true }).click()
   const reading = await page.locator('.device-telemetry').textContent()
@@ -73,7 +73,7 @@ test('暂停演示冻结数据，学习手册可关闭，移动端无横向溢�
 test('场景铺满视口，隐藏面板保留场景操作，恢复后仍可选设备', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-01T08:00:00+08:00') })
   await page.setViewportSize({ width: 1600, height: 900 })
-  await page.goto('/')
+  await page.goto('/?view=factory')
   const scene = page.getByTestId('factory-scene')
   await expect(scene).toHaveAttribute('data-ready', 'true')
   await page.clock.pauseAt(new Date('2026-12-01T09:00:00+08:00'))
