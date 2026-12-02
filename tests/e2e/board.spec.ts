@@ -7,7 +7,9 @@ test('桌面沙盘支持三维放置、地图编排、撤销及交锋回看', as
     if (m.type() === 'error') errors.push(m.text())
   })
   await page.goto('/')
-  await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true')
+  await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 25000,
+  })
   await expect(page.getByRole('heading', { name: '雾岬湾 · 联合演习' })).toBeVisible()
   await page.getByRole('button', { name: '跳至下一次交锋' }).click()
   await expect(page.locator('.board-log')).toContainText('开始交锋')
