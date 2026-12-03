@@ -1,7 +1,7 @@
 import {
   atTime,
   bayBounds,
-  catalog,
+  formationInfo,
   coast,
   duration,
   extendedBounds,
@@ -382,7 +382,7 @@ export function firstDifference(a: Match, b: Match) {
 export function remainingRoute(unit: Formation, time: number): Point2[] {
   const order = unit.orders.filter((o) => o.at <= time).at(-1)
   if (!order) return []
-  let travelled = (time - order.at) * catalog[unit.kind].speed
+  let travelled = (time - order.at) * formationInfo(unit).speed
   for (let i = 1; i < order.points.length; i++) {
     const a = order.points[i - 1]!,
       b = order.points[i]!,

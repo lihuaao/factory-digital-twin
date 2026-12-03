@@ -5,10 +5,13 @@ const pages = {
   factory: { title: '工厂数字孪生', load: () => import('./FactoryDashboard.vue') },
   valley: { title: '山地三维态势', load: () => import('./MountainDashboard.vue') },
   harbor: { title: '雾岬港争夺', load: () => import('./HarborDashboard.vue') },
+  base: { title: '雾岬湾 · 基地争夺', load: () => import('./BattleDashboard.vue') },
   board: { title: '雾岬湾 · 联合演习', load: () => import('./BattleDashboard.vue') },
 }
 const selected =
-  mode === 'factory' || mode === 'valley' || mode === 'board' ? pages[mode] : pages.harbor
+  mode === 'factory' || mode === 'valley' || mode === 'board' || mode === 'base'
+    ? pages[mode]
+    : pages.harbor
 document.title = `TwinWorks · ${selected.title}`
 const Dashboard = defineAsyncComponent(selected.load)
 </script>

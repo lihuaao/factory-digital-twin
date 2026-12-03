@@ -11,6 +11,7 @@ import {
 } from './battleBoard'
 import type { Script } from './harborMatch'
 import type { Point2 } from './scenario'
+import { formationInfo, formationProfiles, isProfile, type Profile } from './formationCatalog'
 const object = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 const point = (v: unknown): v is Point2 =>
@@ -49,6 +50,12 @@ export function readScript(raw: string): Script {
       throw Error('编队或命令无效')
     ids.add(u.id)
     const kind = u.kind as Kind
+    if (
+      u.profile !== undefined &&
+      (!isProfile(u.profile) || formationProfiles[u.profile].kind !== kind)
+    )
+      throw Error('编队模板与通行类型不匹配')
+    const profile = u.profile as Profile | undefined
     let last = -1
     const orders = u.orders.map((o: unknown) => {
       if (
@@ -74,7 +81,13 @@ export function readScript(raw: string): Script {
       last = o.at
       return { at: o.at, points: pts }
     })
-    return { id: u.id, team: u.team as Formation['team'], kind, orders }
+    return {
+      id: u.id,
+      team: u.team as Formation['team'],
+      kind,
+      ...(profile ? { profile } : {}),
+      orders,
+    }
   })
   return {
     version: 1,
@@ -84,15 +97,19 @@ export function readScript(raw: string): Script {
     formations,
   }
 }
-export type StampMember = { kind: Kind; offset: Point2 }
+export type StampMember = { kind: Kind; profile?: Profile; offset: Point2 }
 export function makeStamp(units: Formation[], time: number): StampMember[] {
   const items = units.flatMap((u) => {
     const p = atTime(u, time)
-    return p ? [{ kind: u.kind, p }] : []
+    return p ? [{ kind: u.kind, profile: u.profile, p }] : []
   })
   if (!items.length) return []
   const a = items[0]!.p
-  return items.map(({ kind, p }) => ({ kind, offset: [p.x - a.x, p.z - a.z] }))
+  return items.map(({ kind, profile, p }) => ({
+    kind,
+    ...(profile ? { profile } : {}),
+    offset: [p.x - a.x, p.z - a.z],
+  }))
 }
 export function deploy(
   s: Script,
@@ -107,13 +124,17 @@ export function deploy(
     0,
     ...s.formations.filter((u) => u.team === team).map((u) => Number(u.id.slice(2))),
   )
-  const added = members.map(({ kind, offset }): Formation => {
+  const added = members.map(({ kind, profile, offset }): Formation => {
+    if (profile !== undefined && (!isProfile(profile) || formationProfiles[profile].kind !== kind))
+      throw Error('编队模板与通行类型不匹配')
     const p: Point2 = [anchor[0] + offset[0], anchor[1] + offset[1]]
-    if (!validPoint(kind, p, bounds)) throw Error(`${catalog[kind].label}的位置不在可通行区域`)
+    if (!validPoint(kind, p, bounds))
+      throw Error(`${formationInfo({ kind, profile }).label}的位置不在可通行区域`)
     return {
       id: `${team === 'blue' ? 'B' : 'R'}-${String(++index).padStart(2, '0')}`,
       team,
       kind,
+      ...(profile ? { profile } : {}),
       orders: [{ at: time, points: [p] }],
     }
   })

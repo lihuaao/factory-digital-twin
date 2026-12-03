@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { configureMapControls } from './mapControls'
 import { riverX, routePoint, sampleUnit, terrainHeight, units, type Team } from '../domain/scenario'
 
 export interface MountainState {
@@ -34,10 +35,11 @@ export function createMountainScene(
   renderer.domElement.setAttribute('role', 'img')
   renderer.domElement.setAttribute(
     'aria-label',
-    '山地三维演示：拖动旋转、滚轮缩放、点击对象；也可通过对象目录选择',
+    '山地三维演示：左键拖动地图、滚轮调整视高、右键转视角、点击对象；也可通过对象目录选择',
   )
   container.appendChild(renderer.domElement)
   const orbit = new OrbitControls(camera, renderer.domElement)
+  configureMapControls(orbit)
   orbit.enableDamping = true
   orbit.dampingFactor = 0.09
   orbit.minDistance = 18
@@ -390,7 +392,10 @@ export function createMountainScene(
       string | undefined
   }
   function pointerDown(e: PointerEvent) {
-    down = { x: e.clientX, y: e.clientY }
+    down = e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined
+  }
+  function pointerMove(e: PointerEvent) {
+    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 5) down = undefined
   }
   function pointerUp(e: PointerEvent) {
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
@@ -401,6 +406,7 @@ export function createMountainScene(
   }
   renderer.domElement.addEventListener('pointerdown', pointerDown)
   renderer.domElement.addEventListener('pointerup', pointerUp)
+  renderer.domElement.addEventListener('pointermove', pointerMove)
   const stopFollow = () => {
     if (cameraMode === 'follow') {
       cameraMode = 'overview'
@@ -523,6 +529,7 @@ export function createMountainScene(
       orbit.dispose()
       renderer.domElement.removeEventListener('pointerdown', pointerDown)
       renderer.domElement.removeEventListener('pointerup', pointerUp)
+      renderer.domElement.removeEventListener('pointermove', pointerMove)
       const geometries = new Set<THREE.BufferGeometry>(),
         materials = new Set<THREE.Material>()
       scene.traverse((obj) => {

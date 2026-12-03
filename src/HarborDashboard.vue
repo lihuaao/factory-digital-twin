@@ -29,7 +29,10 @@ import {
   Compass,
   GitBranch,
 } from '@lucide/vue'
-import { catalog, duration, formatTime, type Kind } from './domain/battleBoard'
+import { formationInfo, memberCount, duration, formatTime } from './domain/battleBoard'
+import { deploymentType, isDeployment } from './domain/formationCatalog'
+import FormationPicker from './components/FormationPicker.vue'
+import FormationDetails from './components/FormationDetails.vue'
 import {
   preset,
   sideName,
@@ -41,8 +44,10 @@ import {
 import { readScript } from './domain/harborScript'
 import type { Point2, Team } from './domain/scenario'
 import { useHarbor } from './composables/useHarbor'
-import { createBoardView, type BoardView } from './scene/boardView'
+import type { BoardView } from './scene/boardView'
+import BoardScene from './components/BoardScene.vue'
 import HarborMap from './components/HarborMap.vue'
+import QuickDeployMenu from './components/QuickDeployMenu.vue'
 import './board.css'
 import './harbor.css'
 const h = useHarbor()
@@ -74,8 +79,8 @@ const {
   chosen,
   bounds,
 } = h
-const host = ref<HTMLElement>(),
-  file = ref<HTMLInputElement>(),
+const quickMenu = ref<InstanceType<typeof QuickDeployMenu>>()
+const file = ref<HTMLInputElement>(),
   modal = ref<'' | 'maps' | 'library' | 'review'>(''),
   name = ref(script.value.name),
   panels = ref(true),
@@ -83,8 +88,6 @@ const host = ref<HTMLElement>(),
   labels = ref(true),
   effects = ref(true),
   sound = ref(false),
-  ready = ref(false),
-  failure = ref(false),
   backAvailable = ref(false)
 const icons = { convoy: Truck, walkers: Users, fleet: Anchor, wing: Plane }
 const stageNames: Record<Stage, string> = {
@@ -128,16 +131,15 @@ const stepLabel = computed(() => {
   return s === 'sailing' ? 0 : s === 'waiting' ? 1 : s === 'carrying' ? 2 : 3
 })
 const scoreText = (b: number, r: number) => (b === r ? '平局' : b > r ? '蓝方获胜' : '红方获胜')
-let scene: ReturnType<typeof createBoardView> | undefined,
-  timer: ReturnType<typeof setInterval> | undefined,
-  audio: AudioContext | undefined
+const scene = ref<InstanceType<typeof BoardScene>>()
+let timer: ReturnType<typeof setInterval> | undefined, audio: AudioContext | undefined
 let clockSample = performance.now()
 const recentEnds = computed(() =>
   board.value.events.filter((e) => e.kind === 'end' && second.value - e.time < 3),
 )
 const edgeNotice = computed(() => {
   const last = currentEvents.value.find((e) => e.kind === 'contact' && time.value - e.time < 8)
-  const direction = last && scene?.screenHint(last.p)
+  const direction = last && scene.value?.screenHint(last.p)
   return direction && last ? { e: last, direction } : null
 })
 const discrepancy = computed(() => {
@@ -201,7 +203,7 @@ function review() {
 }
 function locate(e: MatchEvent) {
   h.seek(e.time)
-  scene?.locate(e.p)
+  scene.value?.locate(e.p)
   backAvailable.value = true
   modal.value = ''
 }
@@ -214,11 +216,11 @@ function clearHint() {
   notice.value = ''
 }
 function seeSite(p: Point2) {
-  scene?.locate(p)
+  scene.value?.locate(p)
   backAvailable.value = true
 }
 function cameraBack() {
-  scene?.back()
+  scene.value?.back()
   backAvailable.value = false
 }
 function nextEvent() {
@@ -231,13 +233,13 @@ function switchMap(s: Script) {
   name.value = s.name
   modal.value = ''
   backAvailable.value = false
-  scene?.home()
+  scene.value?.home()
 }
 function expandMap() {
   if (!script.value.expanded) {
     h.apply({ ...script.value, expanded: true })
     notice.value = '外湾补给港在 00:45 开放，送往腹地高站额外得一分。'
-    scene?.home(true)
+    scene.value?.home(true)
   }
 }
 function switchSide(side: Team) {
@@ -251,8 +253,18 @@ function group(ids: string[]) {
   selection.value = ids
   notice.value = `已框选 ${ids.length} 支编队`
 }
+function mapContext(p: Point2, e: MouseEvent) {
+  if (mode.value === 'route') {
+    if (draft.value.length) h.finish()
+    else notice.value = '先左键添加途经点，再右键完成路线'
+    return
+  }
+  playing.value = false
+  quickMenu.value?.open(p, e)
+}
 function drop(p: Point2, k: string) {
-  kind.value = k as Kind
+  if (!isDeployment(k)) return
+  kind.value = k
   h.startEdit('place')
   h.point(p)
 }
@@ -302,7 +314,7 @@ function cue(e: MatchEvent) {
     e.kind === 'score' ? 880 : e.kind === 'contact' ? 110 : 440,
     now,
   )
-  const distance = scene?.distanceTo(e.p) ?? 150
+  const distance = scene.value?.distanceTo(e.p) ?? 150
   gain.gain.setValueAtTime(Math.max(0.012, 0.12 / (1 + distance / 65)), now)
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22)
   oscillator.connect(gain)
@@ -344,12 +356,6 @@ watch(time, (t, p) => {
   }
 })
 onMounted(() => {
-  try {
-    scene = createBoardView(host.value!, view, h.point, h.select)
-    ready.value = true
-  } catch {
-    failure.value = true
-  }
   let prev = performance.now()
   timer = setInterval(() => {
     const now = performance.now(),
@@ -368,7 +374,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearInterval(timer)
-  scene?.dispose()
   audio?.close()
   h.persist()
   window.removeEventListener('keydown', key)
@@ -377,7 +382,14 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <main class="board harbor" :class="{ 'board-edit': mode !== 'view' }">
-    <div ref="host" class="board-world" data-testid="harbor-scene" :data-ready="ready" />
+    <BoardScene
+      ref="scene"
+      :read="view"
+      data-testid="harbor-scene"
+      @point="h.point"
+      @select="h.select"
+      @map-context="mapContext"
+    />
     <div class="board-shade" />
     <header class="harbor-head">
       <div class="harbor-identity">
@@ -396,6 +408,7 @@ onBeforeUnmount(() => {
         >
       </div>
       <nav>
+        <a class="base-mode-link" href="/?view=base">基地争夺 ↗</a>
         <button @click="show('library')"><FolderOpen />剧本库</button
         ><button @click="show('review')"><GitBranch />复盘</button
         ><button @click="panels = !panels" :aria-label="panels ? '隐藏面板' : '显示面板'">
@@ -445,14 +458,17 @@ onBeforeUnmount(() => {
             @click="h.select(u.id)"
           >
             <component :is="icons[u.kind]" /><b>{{ u.id }}</b
-            >{{ catalog[u.kind].label
-            }}<small>{{
-              !board.strength[u.id]
-                ? '退出'
-                : frame[u.team].carrier === u.id && frame[u.team].stage === 'carrying'
-                  ? '携标'
-                  : ''
-            }}</small>
+            >{{ formationInfo(u).label
+            }}<small
+              >{{
+                !board.strength[u.id]
+                  ? '退出'
+                  : frame[u.team].carrier === u.id && frame[u.team].stage === 'carrying'
+                    ? '携标'
+                    : ''
+              }}
+              {{ memberCount(u, board.strength[u.id]) }}/{{ formationInfo(u).count }}</small
+            >
           </button>
         </div>
         <div class="hs-actions">
@@ -464,30 +480,27 @@ onBeforeUnmount(() => {
       </section>
       <section class="harbor-card">
         <div class="card-title"><MapPin />部署编队</div>
-        <div class="harbor-kinds">
-          <button
-            v-for="(item, k) in catalog"
-            :key="k"
-            draggable="true"
-            @dragstart="$event.dataTransfer?.setData('text/plain', k)"
-            :aria-pressed="kind === k"
-            @click="kind = k"
-          >
-            <component :is="icons[k]" />{{ item.label }}
-          </button>
-        </div>
+        <div class="harbor-kinds"><FormationPicker v-model="kind" /></div>
         <button class="primary block" @click="h.startEdit('place')">
-          放置{{ catalog[kind].label }}
+          放置{{ formationInfo(deploymentType(kind)).label }}
         </button>
       </section>
     </aside>
     <aside v-show="panels" class="harbor-rail right">
+      <section v-if="chosen?.profile" class="harbor-card">
+        <FormationDetails
+          :unit="chosen"
+          :strength="board.strength[selected] ?? 0"
+          :support="board.support?.[selected]"
+        />
+      </section>
       <section class="harbor-card">
         <div class="card-title">
           <Compass />区域总览 <button @click="show('maps')">展开地图 ↗</button>
         </div>
         <HarborMap
           v-bind="mapProps"
+          @map-context="mapContext"
           @point="h.point"
           @select="h.select"
           @move="h.moveNode"
@@ -538,7 +551,6 @@ onBeforeUnmount(() => {
       </section>
     </aside>
     <div class="harbor-controls">
-      <p v-if="failure" class="harbor-msg">三维画布不可用，可在区域图编排和回放。</p>
       <div v-if="mode !== 'view' || notice" class="harbor-msg" role="status">
         {{ notice }}
         <template v-if="mode === 'route'"
@@ -584,7 +596,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <footer class="harbor-footer">
-      <span>雾岬湾 · 虚构演习</span><span>左键旋转　右键平移　滚轮缩放</span>
+      <span>雾岬湾 · 虚构演习</span><span>左拖地图　滚轮视高　右拖转视角　右键单击部署</span>
       <div>
         <a href="/?view=board">自由沙盘 ↗</a><a href="/?view=valley">山地回放 ↗</a
         ><a href="/?view=factory">工厂 ↗</a>
@@ -612,6 +624,7 @@ onBeforeUnmount(() => {
             <HarborMap
               v-bind="mapProps"
               large
+              @map-context="mapContext"
               @point="h.point"
               @select="h.select"
               @group="group"
@@ -620,7 +633,9 @@ onBeforeUnmount(() => {
               @drop="drop"
             />
           </div>
-          <p class="subtle">Shift 拖框多选编队。部署时刻可拖动单位，编辑路线时可拖动金色节点。</p>
+          <p class="subtle">
+            右键选择兵种并画线。Shift 拖框多选，部署时可拖动编队，画线时可拖动金色节点。
+          </p>
           <div class="dialog-tools">
             <button @click="h.startEdit('route')" :disabled="!enabled">编辑所选路线</button
             ><button v-if="mode === 'route'" @click="h.finish" :disabled="!draft.length">
@@ -730,5 +745,15 @@ onBeforeUnmount(() => {
         <p v-if="notice && modal !== 'review'" role="status" class="subtle">{{ notice }}</p>
       </section>
     </div>
+    <Teleport :key="modal" defer to=".harbor-dialog.maps" :disabled="modal !== 'maps'">
+      <QuickDeployMenu
+        v-if="!modal || modal === 'maps'"
+        ref="quickMenu"
+        :bounds="bounds"
+        :team="team"
+        :full="script.formations.length >= 32"
+        @choose="h.placeAndRoute"
+      />
+    </Teleport>
   </main>
 </template>

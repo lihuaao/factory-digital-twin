@@ -105,3 +105,86 @@ test('拖动已有路线节点、成组部署和撤销重做，定位后返回�
   await page.getByRole('button', { name: '扩展地图', exact: true }).click()
   await expect(page.getByRole('button', { name: /外湾补给港/ })).toBeVisible()
 })
+
+test('区域图快捷部署后可在大地图继续画线、右键收笔并撤销重做', async ({ page }) => {
+  await start(page)
+  const mini = page.locator('.harbor-map')
+  const menu = page.getByRole('group', { name: '快捷部署' })
+  const startAt = await xy(mini, -205, 100)
+  await page.mouse.click(startAt.x, startAt.y, { button: 'right' })
+  await expect(menu.getByRole('button', { name: /山地车队/ })).toBeDisabled()
+  await menu.getByRole('button', { name: /巡航舰队/ }).click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByRole('button', { name: '完成路线', exact: true })).toBeDisabled()
+
+  await page.getByRole('button', { name: '展开地图' }).click()
+  const dialog = page.getByRole('dialog', { name: '大地图' })
+  const map = dialog.locator('.harbor-map')
+  for (const [x, z] of [
+    [-180, 115],
+    [-160, 125],
+  ]) {
+    const p = await xy(map, x, z)
+    await page.mouse.click(p.x, p.y)
+  }
+  await expect(map.locator('[data-node]')).toHaveCount(2)
+  const end = await xy(map, -150, 135)
+  await page.mouse.click(end.x, end.y, { button: 'right' })
+  await expect(dialog.getByRole('status')).toHaveText('已应用新路线')
+  await expect(map.locator('[data-node]')).toHaveCount(0)
+  const order = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem('twinworks.harbor.draft.v1')!).script.formations.at(-1)
+        .orders[0],
+  )
+  expect(order.points).toHaveLength(3)
+  for (const [i, expected] of [
+    [-205, 100],
+    [-180, 115],
+    [-160, 125],
+  ].entries()) {
+    expect(
+      Math.hypot(order.points[i][0] - expected[0], order.points[i][1] - expected[1]),
+    ).toBeLessThan(5)
+  }
+  // 大地图里的菜单先接收 Esc，只关闭菜单。
+  await page.mouse.click(end.x, end.y, { button: 'right' })
+  await expect(dialog.getByRole('group', { name: '快捷部署' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await page.getByRole('button', { name: '关闭窗口' }).click()
+  const undo = page.getByRole('button', { name: '撤销', exact: true })
+  await undo.click()
+  await undo.click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '重做', exact: true }).click()
+  await expect(page.getByRole('button', { name: /B-05.*巡航舰队/ })).toBeVisible()
+})
+
+test('大地图一笔拖出弯线，松手后可继续编辑并保存路线', async ({ page }) => {
+  await start(page)
+  await page.getByRole('button', { name: '展开地图' }).click()
+  const dlg = page.getByRole('dialog'),
+    map = dlg.locator('.harbor-map')
+  const startAt = await xy(map, 115, 60)
+  await page.mouse.click(startAt.x, startAt.y, { button: 'right' })
+  await dlg.getByRole('button', { name: /山地车队/ }).click()
+  await page.mouse.move(startAt.x, startAt.y)
+  await page.mouse.down()
+  for (const [x, z] of [
+    [150, 75],
+    [165, 110],
+    [195, 120],
+  ]) {
+    const p = await xy(map, x, z)
+    await page.mouse.move(p.x, p.y, { steps: 3 })
+  }
+  await page.mouse.up()
+  expect(await map.locator('[data-node]').count()).toBeGreaterThanOrEqual(3)
+  await dlg.getByRole('button', { name: '完成地图路线' }).click()
+  await expect(dlg.getByRole('status')).toHaveText('已应用新路线')
+})

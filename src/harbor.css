@@ -214,7 +214,7 @@
   grid-template-columns: 1fr 1fr 1.5fr;
 }
 .harbor-kinds {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
 }
 .harbor-kinds button,
 .hs-switch button {

@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
     </div>
     <footer class="screen-footer">
       <span><Radio :size="12" />本地模拟演示<i />6 OBJECTS · 2 TEAMS</span
-      ><span class="interaction-help">拖动旋转 · 滚轮缩放 · 点击对象 · 时间轴回看</span
+      ><span class="interaction-help">左键拖动 · 滚轮视高 · 右键转视角 · 点击对象 · 时间轴回看</span
       ><a href="/?view=factory">切换工厂场景 ↗</a>
     </footer>
     <div v-if="screenMessage" class="screen-message" role="status">{{ screenMessage }}</div>

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { configureMapControls } from './mapControls'
 import { devices } from '../domain/devices'
 import type { DeviceControl, Telemetry } from '../domain/types'
 
@@ -23,19 +24,20 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.domElement.setAttribute(
     'aria-label',
-    '三维产线：拖动旋转、滚轮缩放，点击设备查看详情；也可用左侧设备列表选择',
+    '三维产线：左键拖动、滚轮调整视高、右键转视角，点击设备查看详情；也可用左侧设备列表选择',
   )
   renderer.domElement.setAttribute('role', 'img')
   container.appendChild(renderer.domElement)
 
   const orbit = new OrbitControls(camera, renderer.domElement)
+  configureMapControls(orbit)
   orbit.target.set(0, 0.4, 0)
   orbit.enableDamping = true
   orbit.minDistance = 8
   orbit.maxDistance = 45
   orbit.maxPolarAngle = Math.PI * 0.47
   orbit.minPolarAngle = 0.1
-  orbit.enablePan = false
+  orbit.maxTargetRadius = 25
 
   scene.add(new THREE.HemisphereLight('#ffffff', '#274652', 2.3))
   const sun = new THREE.DirectionalLight('#cce7ff', 3.5)
@@ -297,7 +299,7 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
       string | undefined
   }
   function pointerDown(event: PointerEvent) {
-    pointerStart = { x: event.clientX, y: event.clientY }
+    pointerStart = event.button === 0 ? { x: event.clientX, y: event.clientY } : undefined
   }
   function pointerUp(event: PointerEvent) {
     if (
@@ -310,6 +312,11 @@ export function createFactoryScene(container: HTMLElement, onSelect: (id: string
     pointerStart = undefined
   }
   function pointerMove(event: PointerEvent) {
+    if (
+      pointerStart &&
+      Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) >= 5
+    )
+      pointerStart = undefined
     renderer.domElement.style.cursor = hit(event) ? 'pointer' : 'grab'
   }
   renderer.domElement.addEventListener('pointerdown', pointerDown)

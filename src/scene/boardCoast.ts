@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { biomeAt, biomes, biomeColors, shoreOffset, type MapBounds } from '../domain/fieldMaps'
 import { coast, elevation } from '../domain/battleBoard'
 
 // Repeatable fine-grain surface detail, generated locally for offline use.
@@ -24,8 +25,13 @@ function groundTexture() {
   texture.needsUpdate = true
   return texture
 }
-export function buildCoast(scene: T.Scene) {
-  const geometry = new T.PlaneGeometry(1000, 780, 320, 250)
+export function buildCoast(scene: T.Scene, bounds: MapBounds) {
+  const width = bounds.map ? 2 * bounds.x + 100 : 1000
+  const depth = bounds.map ? 2 * bounds.z + 100 : 780
+  const geometry = new T.PlaneGeometry(width, depth, 320, 250)
+  const palette = Object.fromEntries(biomes.map((b) => [b, new T.Color(biomeColors[b])]))
+  const wet = new T.Color('#44716c'),
+    ice = new T.Color('#eff8fc')
   geometry.rotateX(-Math.PI / 2)
   const verts = geometry.getAttribute('position'),
     colors = []
@@ -36,13 +42,20 @@ export function buildCoast(scene: T.Scene) {
   for (let i = 0; i < verts.count; i++) {
     const x = verts.getX(i),
       z = verts.getZ(i),
-      h = elevation(x, z),
-      slope = Math.hypot(elevation(x + 1.5, z) - h, elevation(x, z + 1.5) - h)
+      h = elevation(x, z, bounds),
+      slope = Math.hypot(elevation(x + 1.5, z, bounds) - h, elevation(x, z + 1.5, bounds) - h)
     verts.setY(i, h)
     tint
       .copy(moss)
       .lerp(rock, T.MathUtils.clamp((slope - 0.6) * 0.55 + Math.max(0, h - 38) * 0.014, 0, 1))
-    tint.lerp(sand, T.MathUtils.clamp(1 - (x - coast(z)) / 22, 0, 1))
+    if (bounds.map) {
+      const biome = biomeAt(x, z, bounds)
+      tint.copy(palette[biome]!)
+      if (biome === 'marsh') tint.lerp(wet, T.MathUtils.clamp((3.4 - h) * 0.9, 0, 1))
+      else if (biome === 'glacier') tint.lerp(ice, T.MathUtils.clamp(h / 55, 0, 1))
+      else tint.lerp(rock, T.MathUtils.clamp(slope * 0.18, 0, 0.5))
+    }
+    tint.lerp(sand, T.MathUtils.clamp(1 - (x - coast(z, bounds)) / 22, 0, 1))
     tint.multiplyScalar(
       0.93 + 0.13 * Math.sin(x * 0.12) * Math.cos(z * 0.07) + 0.04 * Math.sin(x * 0.87 + z * 0.33),
     )
@@ -75,15 +88,15 @@ export function buildCoast(scene: T.Scene) {
   )
   ground.receiveShadow = true
   scene.add(ground)
-  const waterGeo = new T.PlaneGeometry(1000, 780)
+  const waterGeo = new T.PlaneGeometry(width, depth)
   waterGeo.rotateX(-Math.PI / 2)
   const water = new T.Mesh(
     waterGeo,
     new T.ShaderMaterial({
-      uniforms: { clock: { value: 0 } },
+      uniforms: { clock: { value: 0 }, shoreOffset: { value: shoreOffset(bounds) } },
       vertexShader: `varying vec3 w; void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
-      fragmentShader: `varying vec3 w;uniform float clock;
-float coast(float z){return -78.+17.*sin(z*.022)+7.*sin(z*.048+.7);}
+      fragmentShader: `varying vec3 w;uniform float clock;uniform float shoreOffset;
+float coast(float z){return shoreOffset-78.+17.*sin(z*.022)+7.*sin(z*.048+.7);}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
 void main(){
@@ -110,15 +123,32 @@ void main(){
     return (seed - 1) / 2147483646
   }
   const forest: T.Matrix4[] = [],
+    canopy: T.Matrix4[] = [],
+    reeds: T.Matrix4[] = [],
+    shards: T.Matrix4[] = [],
     rocks: T.Matrix4[] = []
   const dummy = new T.Object3D()
   for (let i = 0; i < 13000; i++) {
-    const x = rand() * 750 - 340,
-      z = rand() * 590 - 290,
-      y = elevation(x, z),
-      shore = x - coast(z)
+    const x = bounds.map ? (rand() - 0.5) * width : rand() * 750 - 340,
+      z = bounds.map ? (rand() - 0.5) * depth : rand() * 590 - 290,
+      y = elevation(x, z, bounds),
+      shore = x - coast(z, bounds)
     if (shore < 7) continue
     const s = 1.2 + rand() * 3.2
+    const biome = bounds.map && biomeAt(x, z, bounds)
+    if (biome === 'glacier' || biome === 'marsh' || biome === 'rainforest') {
+      if (biome === 'glacier' && i % 12 !== 0) continue
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(0, rand() * 6, 0)
+      if (biome === 'rainforest') dummy.scale.set(s * 1.6, s * 2.1, s * 1.6)
+      else if (biome === 'glacier') dummy.scale.set(s * 0.9, s * 2.5, s)
+      else dummy.scale.set(s * 0.45, s * 0.8, s * 0.55)
+      dummy.updateMatrix()
+      ;(biome === 'glacier' ? shards : biome === 'marsh' ? reeds : canopy).push(
+        dummy.matrix.clone(),
+      )
+      continue
+    }
     if ((y > 44 && i % 6 === 0) || i % 26 === 0) {
       dummy.position.set(x, y + s * 0.13, z)
       dummy.rotation.set(rand(), rand() * 6, rand())
@@ -128,6 +158,7 @@ void main(){
       continue
     }
     if (
+      biome === 'desert' ||
       shore < 20 ||
       y > 57 ||
       Math.sin(x * 0.06 + z * 0.041) + Math.cos(z * 0.077 - x * 0.025) < 0.38
@@ -156,15 +187,19 @@ void main(){
   plant(new T.ConeGeometry(0.64, 1.45, 7).translate(0, 0.98, 0), forest, '#37553e')
   plant(new T.ConeGeometry(0.49, 1.45, 7).translate(0, 1.56, 0), forest, '#547457')
   plant(new T.DodecahedronGeometry(1, 0), rocks, '#898b7f')
+  if (canopy.length)
+    plant(new T.IcosahedronGeometry(1.2, 0).translate(0, 1.15, 0), canopy, '#245637')
+  if (reeds.length) plant(new T.ConeGeometry(0.8, 2.2, 4).translate(0, 1, 0), reeds, '#767e45')
+  if (shards.length) plant(new T.ConeGeometry(1.1, 2, 5).translate(0, 1, 0), shards, '#c3e4f1')
   const dockMat = new T.MeshStandardMaterial({ color: '#817d70' }),
     roof = new T.MeshStandardMaterial({ color: '#53646b' })
   for (const z of [-82, -67, -52]) {
-    const x = coast(z)
+    const x = coast(z, bounds)
     const pier = new T.Mesh(new T.BoxGeometry(29, 1.3, 3.4), dockMat)
     pier.position.set(x - 8, 1.1, z)
     scene.add(pier)
     const store = new T.Mesh(new T.BoxGeometry(10, 4.7, 7), roof)
-    store.position.set(x + 10, elevation(x + 10, z) + 2.2, z)
+    store.position.set(x + 10, elevation(x + 10, z, bounds) + 2.2, z)
     store.castShadow = true
     scene.add(store)
   }

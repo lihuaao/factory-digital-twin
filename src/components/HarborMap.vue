@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import {
-  atTime,
-  coast,
-  bayBounds,
-  extendedBounds,
-  catalog,
-  type Formation,
-} from '../domain/battleBoard'
+import { useMapStroke, svgPoint } from '../composables/routeStroke'
+import { atTime, coast, bayBounds, extendedBounds, type Formation } from '../domain/battleBoard'
 import type { Site, Script } from '../domain/harborMatch'
 import type { Point2 } from '../domain/scenario'
+import { isDeployment } from '../domain/formationCatalog'
 const props = defineProps<{
   script: Script
   places: Site[]
@@ -24,6 +19,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   point: [p: Point2]
+  mapContext: [p: Point2, e: MouseEvent]
   select: [id: string]
   group: [ids: string[]]
   move: [index: number, p: Point2]
@@ -59,10 +55,13 @@ const drag = ref<{
   box: boolean
 } | null>(null)
 function pos(e: MouseEvent): Point2 {
-  const matrix = svg.value!.getScreenCTM()!
-  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
-  return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]
+  return svgPoint(svg.value!, e)
 }
+useMapStroke(
+  svg,
+  () => props.mode === 'route',
+  (p) => emit('point', p),
+)
 function down(e: PointerEvent) {
   if (e.button !== 0) return
   const el = (e.target as Element).closest<SVGElement>('[data-node],[data-unit]')
@@ -116,7 +115,7 @@ function route(u: Formation) {
 }
 function drop(e: DragEvent) {
   const k = e.dataTransfer?.getData('text/plain')
-  if (k && Object.hasOwn(catalog, k)) emit('drop', pos(e), k)
+  if (isDeployment(k)) emit('drop', pos(e), k)
 }
 </script>
 <template>
@@ -126,6 +125,7 @@ function drop(e: DragEvent) {
     :class="{ large }"
     :viewBox="`${-bounds.x} ${-bounds.z} ${bounds.x * 2} ${bounds.z * 2}`"
     aria-label="港湾编排地图"
+    @contextmenu.prevent="emit('mapContext', pos($event), $event)"
     @pointerdown="down"
     @pointermove="drag && (drag.current = pos($event))"
     @pointerup="up"

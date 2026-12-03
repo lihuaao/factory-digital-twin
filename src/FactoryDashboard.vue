@@ -283,7 +283,7 @@ onBeforeUnmount(() => document.removeEventListener('fullscreenchange', syncFulls
     <footer class="screen-footer">
       <span
         ><Radio :size="12" />{{ paused ? '演示已暂停' : '模拟数据同步中' }}<i />{{ timeText }}</span
-      ><span class="interaction-help">拖动旋转 · 滚轮缩放 · 点击设备</span
+      ><span class="interaction-help">左键拖动 · 滚轮视高 · 右键转视角 · 点击设备</span
       ><span>TW / FACTORY · 01</span>
     </footer>
     <div v-if="screenMessage" class="screen-message" role="status">{{ screenMessage }}</div>

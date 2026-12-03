@@ -574,3 +574,89 @@
     font-size: 20px;
   }
 }
+.board-minimap {
+  touch-action: none;
+}
+.base-mode-link {
+  color: #efd493;
+  font-size: 13px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.base-mode-link:hover {
+  text-decoration: underline;
+}
+.base-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.base-row button {
+  margin-right: auto;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+.base-score p {
+  color: #bbcbc2;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+.field-build {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0;
+}
+.field-build button {
+  flex: 1;
+  padding: 5px 2px;
+  color: #ecdfbe;
+  border: 1px solid #8b977664;
+  border-radius: 3px;
+  background: #263b34;
+  font-size: 11px;
+}
+.field-build button[aria-pressed='true'] {
+  border-color: #ebc77b;
+}
+.field-facilities summary {
+  cursor: pointer;
+  color: #d4ddce;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.base-score p.training-event {
+  color: #ebce93;
+}
+.field-map-picker,
+.field-region-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  flex-wrap: wrap;
+}
+.field-map-picker select {
+  flex: 1;
+  min-width: 0;
+  background: #243b35;
+  color: #f0f1e8;
+  border: 1px solid #627569;
+  border-radius: 3px;
+  padding: 5px;
+}
+.field-map-picker button,
+.field-region-list button {
+  padding: 3px 5px;
+  font-size: 12px;
+}
+.field-region-list i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}

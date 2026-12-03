@@ -7,7 +7,6 @@ import {
   validPoint,
   validSegment,
   type Formation,
-  type Kind,
 } from '../domain/battleBoard'
 import {
   preset,
@@ -21,6 +20,7 @@ import {
 } from '../domain/harborMatch'
 import { readScript, deploy, makeStamp, type StampMember } from '../domain/harborScript'
 import type { Point2, Team } from '../domain/scenario'
+import { deploymentType, type Deployment } from '../domain/formationCatalog'
 const DRAFT = 'twinworks.harbor.draft.v1',
   LIBRARY = 'twinworks.harbor.saves.v1'
 export function useHarbor() {
@@ -33,7 +33,7 @@ export function useHarbor() {
     speed = ref(1),
     selected = ref('B-01'),
     team = ref<Team>('blue'),
-    kind = ref<Kind>('convoy'),
+    kind = ref<Deployment>('convoy'),
     free = ref(false),
     mode = ref<'view' | 'route' | 'place'>('view'),
     draft = ref<Point2[]>([]),
@@ -132,30 +132,40 @@ export function useHarbor() {
     mode.value = m
     draft.value = m === 'route' && chosen.value ? remainingRoute(chosen.value, time.value) : []
     notice.value =
-      m === 'place' ? '点击三维场景或地图放置编队' : '点地图新增途经点，拖动金色节点可调整已有路线'
+      m === 'place'
+        ? '点击三维场景或地图放置编队'
+        : '按住左键拖动画线，右键完成路线。可拖动金色节点调整位置。'
+  }
+  function place(p: Point2, members: StampMember[]) {
+    try {
+      const s = deploy(script.value, team.value, members, p, second.value)
+      const id = s.formations[script.value.formations.length]!.id
+      apply(s)
+      select(id)
+      notice.value = '部署完成'
+      return true
+    } catch (e) {
+      notice.value = (e as Error).message
+      return false
+    }
+  }
+  function placeAndRoute(p: Point2, k: Deployment) {
+    seek(second.value)
+    kind.value = k
+    if (place(p, [{ ...deploymentType(k), offset: [0, 0] }])) startEdit('route')
   }
   function point(p: Point2) {
     if (mode.value === 'place') {
-      try {
-        const s = deploy(
-          script.value,
-          team.value,
-          useTemplate.value ? template.value : [{ kind: kind.value, offset: [0, 0] }],
-          p,
-          second.value,
-        )
-        const id = s.formations[script.value.formations.length]!.id
-        apply(s)
-        select(id)
-        notice.value = '部署完成'
-      } catch (e) {
-        notice.value = (e as Error).message
-      }
+      place(
+        p,
+        useTemplate.value ? template.value : [{ ...deploymentType(kind.value), offset: [0, 0] }],
+      )
       return
     }
     if (mode.value !== 'route' || !chosen.value) return
     const here = atTime(chosen.value, time.value)!
     const prior = draft.value.at(-1) ?? [here.x, here.z]
+    if (Math.hypot(prior[0] - p[0], prior[1] - p[1]) < 1) return
     if (draft.value.length >= 127 || !validSegment(chosen.value.kind, prior, p, bounds.value)) {
       notice.value = '节点超限或路线经过不可通行区域'
       return
@@ -300,6 +310,7 @@ export function useHarbor() {
     seek,
     select,
     startEdit,
+    placeAndRoute,
     point,
     moveNode,
     finish,
