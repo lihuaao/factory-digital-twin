@@ -144,7 +144,7 @@ test('资源建设扣费、同类冷却与涨价，采集解锁下一座，重�
   await resources.getByText('资源场与产出规则', { exact: true }).click()
   await expect(resources).toContainText('蓝方炼钢厂')
   await expect(resources).toContainText('蓝方化工厂')
-  await resources.getByRole('button', { name: /蓝方炼钢厂/ }).click()
+  await resources.getByRole('button', { name: '定位蓝方炼钢厂 1', exact: true }).click()
   await page.locator('.rts-resource-panel').evaluate((el) => {
     el.scrollTop = 0
   })

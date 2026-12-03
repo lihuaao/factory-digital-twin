@@ -16,9 +16,15 @@ const props = defineProps<{
   supply: number
   sites: BaseSite[]
   selected?: Facility
+  movingSite?: string
   disabled?: boolean
 }>()
-defineEmits<{ build: [kind: Facility]; locate: [site: BaseSite] }>()
+defineEmits<{
+  build: [kind: Facility]
+  locate: [site: BaseSite]
+  move: [site: BaseSite]
+  cancelMove: []
+}>()
 const options = computed(() =>
   (Object.keys(facilityName) as Facility[]).map((kind) => ({
     kind,
@@ -46,6 +52,34 @@ const reports = computed(() =>
     <p class="resource-help">
       开局建材 100 木材 / 80 钢材 / 30 化工原料。矿车返厂后物资入账；新建同类成本逐次 +10%。
     </p>
+    <div v-if="movingSite" class="facility-move-prompt" role="status">
+      正在搬移 {{ sites.find((s) => s.id === movingSite)?.name }}。点击三维地图或区域图的新位置。
+      <button @click="$emit('cancelMove')">取消搬移</button>
+    </div>
+    <details class="facility-manager" open>
+      <summary>已建设施 · 手动搬移</summary>
+      <p class="resource-help">点击「移动」后选新址；保留生产进度，不扣资源。Esc 取消。</p>
+      <div class="facility-list" aria-label="已建设施">
+        <div
+          v-for="site in sites.filter((s) => s.team === team && s.kind !== 'hq')"
+          :key="site.id"
+          :data-facility="site.id"
+          class="facility-item"
+        >
+          <button :aria-label="`定位${site.name}`" @click="$emit('locate', site)">
+            <b>{{ site.name }}</b><small>{{ site.p.map(Math.round).join(', ') }}</small>
+          </button>
+          <button
+            :aria-label="`移动${site.name}`"
+            :aria-pressed="movingSite === site.id"
+            :disabled="disabled"
+            @click="$emit('move', site)"
+          >
+            移动
+          </button>
+        </div>
+      </div>
+    </details>
     <div class="construction-options" aria-label="设施布置">
       <button
         v-for="item in options"
@@ -122,6 +156,51 @@ const reports = computed(() =>
   color: #9cb19e;
   margin: 5px 0 9px;
   display: block;
+}
+.facility-manager {
+  margin: 10px 0;
+  border-block: 1px solid #a2b99d33;
+  padding: 9px 0;
+}
+.facility-manager summary {
+  cursor: pointer;
+}
+.facility-list {
+  max-height: 165px;
+  overflow: auto;
+}
+.facility-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  margin: 5px 0;
+}
+.facility-item > button:first-child {
+  text-align: left;
+  min-width: 0;
+}
+.facility-item b,
+.facility-item small {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+}
+.facility-item small {
+  color: #9cb19e;
+  margin-top: 3px;
+}
+.facility-move-prompt {
+  position: sticky;
+  top: 60px;
+  z-index: 2;
+  background: #243a30;
+  border: 1px solid #dfc88b;
+  padding: 9px;
+  line-height: 1.6;
+}
+.facility-move-prompt button {
+  display: block;
+  margin-top: 5px;
 }
 .construction-options {
   display: grid;

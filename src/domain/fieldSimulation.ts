@@ -3,27 +3,19 @@ import {
   bayBounds,
   contactClock,
   giveRoute,
-  validPoint,
   validSegment,
   type Formation,
   type Frame,
   type MapBounds,
   type Order,
 } from './battleBoard'
-import {
-  advanceBase,
-  bases,
-  startingSites,
-  facilityName,
-  occupancyName,
-  type BaseSite,
-  type BaseFrame,
-  type Facility,
-} from './baseMatch'
-import type { Point2, Team } from './scenario'
+import { advanceBase, bases, startingSites, type BaseSite, type BaseFrame } from './baseMatch'
+import type { Point2 } from './scenario'
 
 import { productionTick, type FactoryCommand, type Line } from './fieldProduction'
-import { economyTick, purchaseFacility, type Economy } from './constructionEconomy'
+import { economyTick, type Economy } from './constructionEconomy'
+import { applyFacilityOrders, type FacilityOrder } from './facilityOrders'
+export { addFacility } from './facilityOrders'
 export type RouteCommand = Order & { unit: string }
 export type FieldFrame = BaseFrame & {
   economy: Economy
@@ -34,30 +26,6 @@ export type FieldFrame = BaseFrame & {
   orders: Record<string, string>
 }
 const distance = (a: Point2, b: Point2) => Math.hypot(a[0] - b[0], a[1] - b[1])
-export function addFacility(
-  existing: BaseSite[],
-  kind: Facility,
-  team: Team,
-  p: Point2,
-  at: number,
-  bounds: MapBounds,
-  initialSites: BaseSite[] = startingSites(bounds),
-): BaseSite {
-  if (existing.length >= 24) throw Error('本局最多新增 24 处设施')
-  if (!validPoint('walkers', p, bounds)) throw Error('请选择地图内的陆地')
-  if ([...initialSites, ...existing].some((s) => distance(s.p, p) < 14))
-    throw Error('这里离已有设施太近，请换一个位置')
-  const number = existing.length + 1
-  return {
-    id: `site-${number}`,
-    kind,
-    name: `${occupancyName[team]}${facilityName[kind]} ${number}`,
-    team,
-    p,
-    at,
-  }
-}
-
 function chooseDestination(
   unit: Formation,
   p: Point2,
@@ -80,7 +48,7 @@ export type FieldSnapshot = { second: number; units: Formation[]; board: Frame; 
 
 export function* fieldSteps(
   seed: Formation[],
-  extra: BaseSite[] = [],
+  extra: FacilityOrder[] = [],
   manual: RouteCommand[] = [],
   bounds: MapBounds = bayBounds,
   production: FactoryCommand[] = [],
@@ -109,23 +77,7 @@ export function* fieldSteps(
     })
     const supply = previous ? { ...previous.supply } : { blue: 0, red: 0 }
     const economy = economyTick(previous?.economy, sites, supply, previous?.occupancy ?? {}, t)
-    for (const site of extra.filter((s) => s.at === t)) {
-      try {
-        if (!site.team || site.kind === 'hq') throw Error('建设记录缺少所属阵营或设施类型')
-        addFacility(
-          sites.filter((s) => !baseSites.some((b) => b.id === s.id)),
-          site.kind,
-          site.team,
-          site.p,
-          t,
-          bounds,
-        )
-        purchaseFacility(economy, site.kind, site.team, t)
-        sites = [...sites, site]
-      } catch (error) {
-        report(t, `${site.name}建设失败：${(error as Error).message}`)
-      }
-    }
+    sites = applyFacilityOrders(sites, extra, baseSites, economy, t, bounds)
     const trenches = sites.filter((s) => s.kind === 'trench')
     const protectedUnits = new Set<string>()
     for (const u of units) {

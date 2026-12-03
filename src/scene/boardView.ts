@@ -114,8 +114,9 @@ export function createBoardView(
   const damageEffects = createDamageEffects(scene)
   scene.background = new T.Color('#a6b3ac')
   scene.fog = new T.FogExp2('#a6b3ac', terrain.map ? 0.32 / terrain.z : 0.00125)
-  const renderer = new T.WebGLRenderer({ antialias: !read().combat })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, read().combat ? 1 : 1.5))
+  const renderer = new T.WebGLRenderer({ antialias: true })
+  const displayPixelRatio = () => Math.min(2, Math.max(1, window.devicePixelRatio))
+  renderer.setPixelRatio(displayPixelRatio())
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
@@ -552,9 +553,6 @@ export function createBoardView(
   const benchmark = new URLSearchParams(location.search).has('profile')
   let measuredPlayback = false
   let lastRender = 0
-  let slowFrames = 0
-  let sampledFrames = 0
-  const fullRatio = Math.min(devicePixelRatio, read().combat ? 1 : 1.5)
   let raf = 0,
     lastPaint = -100
   let lastView: BoardView | undefined
@@ -563,6 +561,11 @@ export function createBoardView(
     if (document.hidden || (!lastView?.matchFrame && now - lastPaint < 32)) return
     lastPaint = now
     const s = read()
+    // 浏览器缩放或跨屏后同步像素密度；暂停时也保持清晰。
+    if (renderer.getPixelRatio() !== displayPixelRatio()) {
+      renderer.setPixelRatio(displayPixelRatio())
+      cameraDirty = true
+    }
     orbit.update()
     if (
       !cameraDirty &&
@@ -761,27 +764,10 @@ export function createBoardView(
     damageEffects.update(s)
     drawDraft(s)
     const dense = (!!s.matchFrame || !!s.combat) && s.formations.length >= 16
-    const gap = now - lastRender
-    if (dense && s.playing && measuredPlayback) {
-      sampledFrames++
-      if (gap > 29) slowFrames++
-      if (sampledFrames >= 24) {
-        if (slowFrames >= 4 && renderer.getPixelRatio() > 0.55)
-          renderer.setPixelRatio(
-            Math.max(0.55, renderer.getPixelRatio() * (slowFrames >= 15 ? 0.73 : 0.86)),
-          )
-        slowFrames = sampledFrames = 0
-      }
-    } else {
-      slowFrames = sampledFrames = 0
-    }
-    if (!dense && renderer.getPixelRatio() !== fullRatio) {
-      renderer.setPixelRatio(fullRatio)
-    }
+    // 32ms 是主动限帧，不代表 GPU 过载。用远景简模和按需重绘控制负载，
+    // 不再根据帧间隔缩小画布，避免正常播放把近景永久降成低分辨率。
     renderer.shadowMap.enabled =
-      !s.combat &&
-      (!dense ||
-        (camera.position.distanceTo(orbit.target) < 130 && renderer.getPixelRatio() >= 0.85))
+      !s.combat && (!dense || camera.position.distanceTo(orbit.target) < 130)
     renderer.render(scene, camera)
     if (benchmark && s.playing && measuredPlayback && lastRender)
       performance.measure('harbor-frame', { start: lastRender, end: now })

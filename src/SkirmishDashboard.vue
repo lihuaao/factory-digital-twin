@@ -18,7 +18,13 @@ import BoardScene from './components/BoardScene.vue'
 import ModelGallery from './components/ModelGallery.vue'
 import ResourceConstruction from './components/ResourceConstruction.vue'
 import { facilityName, type BaseSite, type Facility } from './domain/baseMatch'
-import { addFacility } from './domain/fieldSimulation'
+import {
+  addFacility,
+  isFacilityBuild,
+  moveFacility,
+  type FacilityOrder,
+  type FacilityMove,
+} from './domain/facilityOrders'
 import { constructionQuote, formatCost } from './domain/constructionEconomy'
 import { atTime, bayBounds, coast, formatTime, memberCount } from './domain/battleBoard'
 import { formationInfo, modelNames } from './domain/formationCatalog'
@@ -45,8 +51,9 @@ const seed = skirmishDemo(bounds)
 // 稳定引用让暂停后的场景可以停止重绘，避免每帧新数组使脏检查失效。
 const emptyDraft: Point2[] = []
 const commands = shallowRef<TacticalCommand[]>([])
-const construction = shallowRef<BaseSite[]>([])
+const construction = shallowRef<FacilityOrder[]>([])
 const facilityTool = ref<Facility>()
+const movingSite = ref<string>()
 const commandTab = ref<'units' | 'resources'>('units')
 let sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
 const snapshot = shallowRef(sample(0))
@@ -150,7 +157,7 @@ const read = (): BoardView => ({
   time: time.value,
   playing: playing.value,
   selected: selected.value,
-  edit: moving.value || facilityTool.value ? 'place' : 'view',
+  edit: moving.value || facilityTool.value || movingSite.value ? 'place' : 'view',
   draft: emptyDraft,
   paths: false,
   labels: labels.value,
@@ -158,24 +165,29 @@ const read = (): BoardView => ({
   ranges: ranges.value,
 })
 function select(id: string) {
+  movingSite.value = undefined
   selected.value = id
   moving.value = false
   facilityTool.value = undefined
 }
 function changeTab(tab: 'units' | 'resources') {
+  movingSite.value = undefined
   commandTab.value = tab
   facilityTool.value = undefined
   moving.value = false
 }
 function changeTeam(side: Team) {
+  movingSite.value = undefined
   team.value = side
   facilityTool.value = undefined
 }
 function toggleMove() {
+  movingSite.value = undefined
   moving.value = !moving.value
   facilityTool.value = undefined
 }
 function seek(value: number) {
+  movingSite.value = undefined
   playing.value = false
   moving.value = false
   facilityTool.value = undefined
@@ -185,6 +197,7 @@ function seek(value: number) {
   if (time.value > 0) started.value = true
 }
 function command(action: TacticalCommand['action'], ids: string[], point?: Point2) {
+  movingSite.value = undefined
   const at = Math.floor(time.value)
   // 从历史时刻接管会创建一条新的指令分支，未来指令被替换，过去不变。
   commands.value = [...commands.value.filter((c) => c.at <= at), { at, ids, action, point }]
@@ -213,6 +226,7 @@ function selectedOrder(action: 'hold' | 'attack') {
       : `${selected.value} 恢复攻击推进。`
 }
 function togglePlay() {
+  movingSite.value = undefined
   if (snapshot.value.winner) return
   started.value = true
   playing.value = !playing.value
@@ -228,6 +242,31 @@ function reset() {
   scene.value?.home()
 }
 function point(p: Point2) {
+  if (movingSite.value) {
+    try {
+      if (snapshot.value.winner) return
+      const at = Math.floor(time.value)
+      const order: FacilityMove = {
+        action: 'move',
+        site: movingSite.value,
+        team: team.value,
+        p,
+        at,
+      }
+      moveFacility(snapshot.value.field.sites, order, bounds)
+      const name = snapshot.value.field.sites.find((s) => s.id === order.site)!.name
+      construction.value = [...construction.value.filter((s) => s.at <= at), order]
+      commands.value = commands.value.filter((c) => c.at <= at)
+      sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
+      snapshot.value = sample(at)
+      time.value = at
+      movingSite.value = undefined
+      notice.value = `${name}已搬移，生产进度保留，不扣资源。`
+    } catch (error) {
+      notice.value = (error as Error).message
+    }
+    return
+  }
   if (facilityTool.value) {
     try {
       if (snapshot.value.winner) return
@@ -240,10 +279,17 @@ function point(p: Point2) {
       )
       if (quote.reason) throw Error(quote.reason)
       const kept = construction.value.filter((s) => s.at <= at)
-      const initial = snapshot.value.field.sites.filter(
-        (s) => !construction.value.some((c) => c.id === s.id),
+      const built = new Set(kept.filter(isFacilityBuild).map((s) => s.id))
+      const initial = snapshot.value.field.sites.filter((s) => !built.has(s.id))
+      const site = addFacility(
+        snapshot.value.field.sites.filter((s) => built.has(s.id)),
+        facilityTool.value,
+        team.value,
+        p,
+        at,
+        bounds,
+        initial,
       )
-      const site = addFacility(kept, facilityTool.value, team.value, p, at, bounds, initial)
       construction.value = [...kept, site]
       commands.value = commands.value.filter((c) => c.at <= at)
       sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
@@ -270,6 +316,7 @@ function point(p: Point2) {
   notice.value = `${selected.value} 已接收移动指令，抵达后恢复自主交战。`
 }
 function startFacility(kind: Facility) {
+  movingSite.value = undefined
   if (snapshot.value.winner) return
   const quote = constructionQuote(snapshot.value.field.economy, kind, team.value, time.value)
   if (quote.reason) {
@@ -280,10 +327,23 @@ function startFacility(kind: Facility) {
   facilityTool.value = kind
   notice.value = `在地图选择${facilityName[kind]}位置 · 消耗 ${formatCost(quote.cost)} · Esc 取消`
 }
+function startFacilityMove(site: BaseSite) {
+  if (snapshot.value.winner || site.team !== team.value || site.kind === 'hq') return
+  playing.value = false
+  facilityTool.value = undefined
+  moving.value = false
+  movingSite.value = site.id
+  notice.value = `正在搬移${site.name}，点击地图新位置；Esc 取消。`
+}
+function cancelFacilityMove() {
+  movingSite.value = undefined
+  notice.value = '已取消设施搬移'
+}
 function mapPoint(e: MouseEvent) {
   point(svgPoint(e.currentTarget as SVGSVGElement, e))
 }
 function watchFront() {
+  movingSite.value = undefined
   const active =
     snapshot.value.board.engagements.find(
       (e) => e.source === selected.value && snapshot.value.board.strength[e.source],
@@ -294,6 +354,7 @@ function watchFront() {
 }
 function key(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    movingSite.value = undefined
     moving.value = false
     facilityTool.value = undefined
     return
@@ -328,7 +389,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="board rts-board" :class="{ 'board-edit': moving || facilityTool }">
+  <main class="board rts-board" :class="{ 'board-edit': moving || facilityTool || movingSite }">
     <BoardScene
       ref="scene"
       :read="read"
@@ -464,7 +525,7 @@ onBeforeUnmount(() => {
           :fill="u.team === 'blue' ? '#70dbed' : '#ff937f'"
           :stroke="u.id === selected ? '#fffbd2' : 'none'"
           stroke-width="3"
-          @click.stop="select(u.id)"
+          @click.stop="moving || facilityTool || movingSite ? point([u.p.x, u.p.z]) : select(u.id)"
         />
       </svg>
       <button class="rts-assault" :disabled="!!snapshot.winner" @click="assault">
@@ -513,8 +574,11 @@ onBeforeUnmount(() => {
           :supply="snapshot.field.supply[team]"
           :sites="snapshot.field.sites"
           :selected="facilityTool"
+          :moving-site="movingSite"
           :disabled="!!snapshot.winner"
           @build="startFacility"
+          @move="startFacilityMove"
+          @cancel-move="cancelFacilityMove"
           @locate="scene?.locate($event.p)"
         />
         <p v-if="facilityTool" role="status">

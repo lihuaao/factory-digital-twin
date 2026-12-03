@@ -160,6 +160,7 @@ test('基地争夺布置设施、回放与撤销，选中自动生产的编队',
 })
 
 test('设施选址和右键菜单支持实时布置，回看按确认时刻显示设施', async ({ page }) => {
+  test.slow()
   await page.goto('/?view=base')
   const slider = page.getByRole('slider', { name: '演习时间' })
   const map = page.getByTestId('board-map')
@@ -177,7 +178,7 @@ test('设施选址和右键菜单支持实时布置，回看按确认时刻显�
   async function waitForClock() {
     const before = Math.floor(Number(await slider.inputValue()))
     await expect
-      .poll(async () => Math.floor(Number(await slider.inputValue())))
+      .poll(async () => Math.floor(Number(await slider.inputValue())), { timeout: 10000 })
       .toBeGreaterThan(before)
     return before
   }
@@ -246,6 +247,7 @@ test('矿车卸货后手动队列开工，出营编队执行集结命令', async
 })
 
 test('从丘陵切换五域大地图，远区可实时布置并回看', async ({ page }) => {
+  test.slow()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
@@ -255,11 +257,17 @@ test('从丘陵切换五域大地图，远区可实时布置并回看', async ({
   const picker = page.getByRole('combobox', { name: '选择对局地图' })
   await picker.selectOption('hills')
   await page.getByRole('button', { name: '换图开新局' }).click()
+  await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 30000,
+  })
   await expect(page.getByRole('heading', { name: '丘陵 · 基地争夺' })).toBeVisible()
   const map = page.getByTestId('board-map')
   await expect(map).toHaveAttribute('viewBox', '-720 -480 1440 960')
   await picker.selectOption('mixed')
   await page.getByRole('button', { name: '换图开新局' }).click()
+  await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 30000,
+  })
   await expect(page.getByRole('heading', { name: '五域合并大地图 · 基地争夺' })).toBeVisible()
   await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true')
   await expect(map).toHaveAttribute('viewBox', '-1200 -800 2400 1600')

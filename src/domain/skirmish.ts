@@ -12,9 +12,10 @@ import {
 import { deploymentType, type Profile } from './formationCatalog'
 import { armament, attackEnvelope, targetDomain } from './weaponRules'
 import { rangedClock, targetDistance, type CombatTarget, type RangedFrame } from './rangedCombat'
-import { startingSites, type BaseSite, type Occupancy } from './baseMatch'
-import { addFacility, type FieldFrame } from './fieldSimulation'
-import { economyTick, purchaseFacility } from './constructionEconomy'
+import { startingSites, type Occupancy } from './baseMatch'
+import type { FieldFrame } from './fieldSimulation'
+import { economyTick } from './constructionEconomy'
+import { applyFacilityOrders, type FacilityOrder } from './facilityOrders'
 import { mineOre } from './oreEconomy'
 import { productionTick, type Line } from './fieldProduction'
 import type { Point2, Team } from './scenario'
@@ -71,7 +72,7 @@ export function createSkirmishPlayback(
   bounds = bayBounds,
   commands: TacticalCommand[] = [],
   seed = skirmishDemo(bounds),
-  construction: BaseSite[] = [],
+  construction: FacilityOrder[] = [],
 ) {
   const [cx] = battleCenter(bounds)
   const initialSites = startingSites(bounds).map((s) =>
@@ -120,28 +121,7 @@ export function createSkirmishPlayback(
       const previous = frames.at(-1)?.field
       const supply = previous ? { ...previous.supply } : { blue: 0, red: 0 }
       const economy = economyTick(previous?.economy, sites, supply, previous?.occupancy ?? {}, t)
-      for (const site of construction.filter((s) => s.at === t)) {
-        try {
-          if (!site.team || site.kind === 'hq') throw Error('无效的建设记录')
-          addFacility(
-            sites.filter((s) => !initialSites.some((b) => b.id === s.id)),
-            site.kind,
-            site.team,
-            site.p,
-            t,
-            bounds,
-            initialSites,
-          )
-          purchaseFacility(economy, site.kind, site.team, t)
-          sites = [...sites, site]
-        } catch (error) {
-          economy.activity.push({
-            time: t,
-            team: site.team ?? 'blue',
-            text: `${site.name}建设失败：${(error as Error).message}`,
-          })
-        }
-      }
+      sites = applyFacilityOrders(sites, construction, initialSites, economy, t, bounds)
       const board = combat(units, t, hqs)
       const alive = units.filter((u) => board.strength[u.id] && atTime(u, t, bounds))
       const occupancy: Record<string, Occupancy> = Object.fromEntries(

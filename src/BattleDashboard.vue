@@ -56,6 +56,12 @@ import {
   type Facility,
 } from './domain/baseMatch'
 import { addFacility, createFieldPlayback, type RouteCommand } from './domain/fieldSimulation'
+import {
+  isFacilityBuild,
+  moveFacility,
+  type FacilityOrder,
+  type FacilityMove,
+} from './domain/facilityOrders'
 import { recipes, type FactoryCommand } from './domain/fieldProduction'
 import { holdCapacity, minerPhase } from './domain/oreEconomy'
 import { facilityGlyph } from './scene/baseSites'
@@ -68,16 +74,17 @@ const initialUnits = () => (baseMode ? baseDemo(world) : demo())
 const mapBases = startingSites(world ?? bayBounds).filter((s) => s.kind === 'hq')
 const icons = { convoy: Truck, walkers: Users, fleet: Anchor, wing: Plane }
 const formations = shallowRef<Formation[]>(initialUnits()),
-  extraSites = shallowRef<BaseSite[]>([]),
+  extraSites = shallowRef<FacilityOrder[]>([]),
   commands = shallowRef<RouteCommand[]>([]),
   factoryCommands = shallowRef<FactoryCommand[]>([]),
   rallyTool = ref<string>(),
   facilityTool = ref<Facility>(),
+  movingSite = ref<string>(),
   history = shallowRef<
     {
       formations: Formation[]
       expanded: boolean
-      sites: BaseSite[]
+      sites: FacilityOrder[]
       routes: RouteCommand[]
       factory: FactoryCommand[]
     }[]
@@ -230,6 +237,7 @@ function expandMap() {
   hint.value = '已开放外湾与山地腹地，可在新增区域部署和画线'
 }
 function cancel() {
+  movingSite.value = undefined
   rallyTool.value = undefined
   facilityTool.value = undefined
   edit.value = 'view'
@@ -241,8 +249,13 @@ function select(id: string) {
   selected.value = id
   hint.value = ''
 }
+function changeTeam(side: Team) {
+  cancel()
+  team.value = side
+}
 function enter(mode: 'place' | 'route') {
   if (end.value) return
+  movingSite.value = undefined
   rallyTool.value = undefined
   facilityTool.value = undefined
   if (mode === 'route' && !available.value) return
@@ -320,15 +333,25 @@ function buildFacility(p: Point2, kind: Facility) {
     const quote =
       baseFrame.value && constructionQuote(baseFrame.value.economy, kind, team.value, time.value)
     if (!quote || quote.reason) throw Error(quote?.reason ?? '尚未进入基地建设')
+    const at = Math.floor(time.value)
+    const kept = extraSites.value.filter((s) => s.at <= at)
+    const built = new Set(kept.filter(isFacilityBuild).map((s) => s.id))
     const site = addFacility(
-      extraSites.value,
+      baseFrame.value!.sites.filter((s) => built.has(s.id)),
       kind,
       team.value,
       p,
-      Math.floor(time.value),
+      at,
       bounds.value,
+      baseFrame.value!.sites.filter((s) => !built.has(s.id)),
     )
-    remember(formations.value, expanded.value, [...extraSites.value, site])
+    remember(
+      formations.value,
+      expanded.value,
+      [...kept, site],
+      commands.value.filter((c) => c.at <= at),
+      factoryCommands.value.filter((c) => c.at <= at),
+    )
     if (!baseFrame.value?.sites.some((s) => s.id === site.id))
       throw Error('建设未通过资源或位置校验')
     cancel()
@@ -336,6 +359,12 @@ function buildFacility(p: Point2, kind: Facility) {
   } catch (error) {
     hint.value = (error as Error).message
   }
+}
+function startFacilityMove(site: BaseSite) {
+  if (end.value || site.team !== team.value || site.kind === 'hq') return
+  enter('place')
+  movingSite.value = site.id
+  hint.value = `正在搬移${site.name}，点击地图新位置；Esc 取消。`
 }
 function orderFactory(command: FactoryCommand) {
   if (end.value) return
@@ -350,6 +379,32 @@ function startRally(site: BaseSite) {
   hint.value = `点击陆地设置${site.name}的集结点`
 }
 function point(p: Point2) {
+  if (movingSite.value && baseFrame.value && !end.value) {
+    try {
+      const at = Math.floor(time.value)
+      const order: FacilityMove = {
+        action: 'move',
+        site: movingSite.value,
+        team: team.value,
+        p,
+        at,
+      }
+      moveFacility(baseFrame.value.sites, order, bounds.value)
+      const name = baseFrame.value.sites.find((s) => s.id === order.site)!.name
+      remember(
+        formations.value,
+        expanded.value,
+        [...extraSites.value.filter((s) => s.at <= at), order],
+        commands.value.filter((c) => c.at <= at),
+        factoryCommands.value.filter((c) => c.at <= at),
+      )
+      cancel()
+      hint.value = `${name}已搬移，生产进度保留，不扣资源。`
+    } catch (error) {
+      hint.value = (error as Error).message
+    }
+    return
+  }
   if (rallyTool.value) {
     const site = baseFrame.value?.sites.find((s) => s.id === rallyTool.value)
     if (!site || !validSegment('convoy', site.p, p, bounds.value)) {
@@ -609,8 +664,11 @@ onBeforeUnmount(() => {
             :supply="baseFrame.supply[team]"
             :sites="baseFrame.sites"
             :selected="facilityTool"
+            :moving-site="movingSite"
             :disabled="!!end"
             @build="startFacility"
+            @move="startFacilityMove"
+            @cancel-move="cancel"
             @locate="scene?.locate($event.p)"
           />
           <details class="field-facilities" open>
@@ -687,7 +745,7 @@ onBeforeUnmount(() => {
               :class="t"
               :key="t"
               :aria-pressed="team === t"
-              @click="team = t"
+              @click="changeTeam(t)"
             >
               {{ t === 'blue' ? '蓝方' : '红方' }}
             </button>

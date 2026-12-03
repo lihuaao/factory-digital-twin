@@ -48,6 +48,8 @@ export function mineOre(
         delivered: 0,
       }
   if (miner.phase === 'returning') {
+    // 精炼厂搬移后重新检查返程，货物保留，不能穿过海面卸货。
+    if (!validSegment('convoy', miner.p, home.p, bounds)) return miner
     miner.p = move(miner.p, home.p)
     if (miner.p === home.p) {
       miner.delivered = miner.cargo
@@ -58,17 +60,14 @@ export function mineOre(
   }
   const available = (s: BaseSite) =>
     s.kind === 'depot' && (control[s.id] === 'neutral' || control[s.id] === home.team)
-  let ore = sites.find((s) => s.id === miner.goal && available(s))
+  const reachable = (s: BaseSite) =>
+    available(s) &&
+    validSegment('convoy', miner.p, s.p, bounds) &&
+    validSegment('convoy', s.p, home.p, bounds)
+  let ore = sites.find((s) => s.id === miner.goal && reachable(s))
   if (!ore) {
     const distance = (s: BaseSite) => Math.hypot(s.p[0] - miner.p[0], s.p[1] - miner.p[1])
-    ore = sites
-      .filter(
-        (s) =>
-          available(s) &&
-          validSegment('convoy', miner.p, s.p, bounds) &&
-          validSegment('convoy', s.p, home.p, bounds),
-      )
-      .sort((a, b) => distance(a) - distance(b))[0]
+    ore = sites.filter(reachable).sort((a, b) => distance(a) - distance(b))[0]
   }
   if (!ore) {
     miner.phase = miner.cargo ? 'returning' : 'idle'

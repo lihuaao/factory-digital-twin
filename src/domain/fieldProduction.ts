@@ -39,6 +39,8 @@ export function productionTick(
     if (c.action === 'auto') line.auto = c.enabled
     if (c.action === 'rally' && validSegment(product, site.p, c.point, bounds)) line.rally = c.point
   }
+  // 设施搬移保留生产进度；原集结点跨越海陆边界时取消该集结路线。
+  if (line.rally && !validSegment(product, site.p, line.rally, bounds)) line.rally = null
   const control = state.occupancy[site.id]
   if (control !== 'neutral' && control !== team) {
     line.status = '争夺中 · 停产'
