@@ -2,6 +2,7 @@
 import { defineAsyncComponent } from 'vue'
 const mode = new URLSearchParams(location.search).get('view')
 const pages = {
+  skirmish: { title: '全军出击 · 即时对战', load: () => import('./SkirmishDashboard.vue') },
   factory: { title: '工厂数字孪生', load: () => import('./FactoryDashboard.vue') },
   valley: { title: '山地三维态势', load: () => import('./MountainDashboard.vue') },
   harbor: { title: '雾岬港争夺', load: () => import('./HarborDashboard.vue') },
@@ -11,7 +12,9 @@ const pages = {
 const selected =
   mode === 'factory' || mode === 'valley' || mode === 'board' || mode === 'base'
     ? pages[mode]
-    : pages.harbor
+    : mode === 'harbor'
+      ? pages.harbor
+      : pages.skirmish
 document.title = `TwinWorks · ${selected.title}`
 const Dashboard = defineAsyncComponent(selected.load)
 </script>

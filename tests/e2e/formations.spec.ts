@@ -17,7 +17,7 @@ test('混合编队可搜索部署、查看原创模型、保存导出并重新�
   test.setTimeout(120000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto('/')
+  await page.goto('/?view=harbor')
   await expect(page.getByTestId('harbor-scene')).toHaveAttribute('data-ready', 'true', {
     timeout: 25000,
   })
@@ -121,7 +121,7 @@ test('模型总览集中展示全部装备与建筑，筛选放大后保留位�
   test.setTimeout(180000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto('/')
+  await page.goto('/?view=harbor')
   await page.getByRole('button', { name: '预览模型与编成' }).click()
   const gallery = page.getByRole('dialog', { name: '原创模型图鉴' })
   const cards = gallery.locator('.gallery-card')

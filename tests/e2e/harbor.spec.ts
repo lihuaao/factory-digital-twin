@@ -12,7 +12,7 @@ async function xy(map: Locator, x: number, z: number) {
   )
 }
 async function start(page: Page) {
-  await page.goto('/')
+  await page.goto('/?view=harbor')
   await expect(page.getByTestId('harbor-scene')).toHaveAttribute('data-ready', 'true', {
     timeout: 25000,
   })

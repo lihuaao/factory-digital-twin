@@ -95,6 +95,7 @@ test('离线仍可浏览地球、三种手势有效，切回沙盘保留时间�
 })
 
 test('全球视图右键部署后左键画线，保存路线并回到沙盘', async ({ page }) => {
+  test.slow() // 多次绘线和切换 WebGL 引擎，在软件渲染下需要完整资源回收。
   await page.route(/^https:\/\/(?:[^/]*arcgisonline\.com|elevation3d\.arcgis\.com)\//, (route) =>
     route.abort(),
   )

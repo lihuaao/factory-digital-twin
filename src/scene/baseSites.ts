@@ -302,6 +302,7 @@ export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
     update(frame: FieldFrame, fraction: number) {
       for (const { site, accent, truck } of markers) {
         const miner = frame.miners[site.id]
+        if (truck) truck.visible = !!miner
         if (truck && miner) {
           const x = miner.last[0] + (miner.p[0] - miner.last[0]) * fraction,
             z = miner.last[1] + (miner.p[1] - miner.last[1]) * fraction

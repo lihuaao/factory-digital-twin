@@ -408,6 +408,7 @@ onBeforeUnmount(() => {
         >
       </div>
       <nav>
+        <a class="base-mode-link" href="/?view=skirmish">即时对战 ↗</a>
         <a class="base-mode-link" href="/?view=base">基地争夺 ↗</a>
         <button @click="show('library')"><FolderOpen />剧本库</button
         ><button @click="show('review')"><GitBranch />复盘</button

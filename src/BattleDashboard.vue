@@ -543,7 +543,10 @@ onBeforeUnmount(() => {
         <span>{{ baseMode ? '自主出兵 · 持续沙盘' : '海陆空编队沙盘' }}</span>
       </div>
       <div class="board-actions">
-        <a class="base-mode-link" :href="baseMode ? '/' : '/?view=base'"
+        <a class="base-mode-link" :href="`/?view=skirmish&map=${world?.map ?? 'bay'}`"
+          >即时对战 ↗</a
+        >
+        <a class="base-mode-link" :href="baseMode ? '/?view=harbor' : '/?view=base'"
           >{{ baseMode ? '港湾剧本' : '基地争夺' }} ↗</a
         >
         <button

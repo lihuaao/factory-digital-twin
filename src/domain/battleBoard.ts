@@ -25,7 +25,7 @@ export function memberCount(unit: Kind | FormationType, strength = 0) {
   const count = typeof unit === 'string' ? catalog[unit].count : formationInfo(unit).count
   return Math.ceil((Math.max(0, Math.min(100, strength)) * count) / 100)
 }
-export type Order = { at: number; points: Point2[] }
+export type Order = { at: number; points: Point2[]; heading?: number }
 export type Formation = FormationType & { id: string; team: Team; orders: Order[] }
 export type Position = { x: number; z: number; y: number; heading: number }
 export type Contact = { a: string; b: string }
@@ -76,7 +76,7 @@ export function atTime(unit: Formation, time: number, bounds?: MapBounds): Posit
   if (!order) return
   let [x, z] = order.points[0]!
   let distance = (time - order.at) * formationInfo(unit).speed
-  let heading = unit.team === 'blue' ? 0 : Math.PI
+  let heading = order.heading ?? (unit.team === 'blue' ? 0 : Math.PI)
   for (const [tx, tz] of order.points.slice(1)) {
     const dx = tx - x,
       dz = tz - z,
@@ -110,7 +110,10 @@ export function giveRoute(
     return unit
   return {
     ...unit,
-    orders: [...unit.orders.filter((order) => order.at < time), { at: time, points: path }],
+    orders: [
+      ...unit.orders.filter((order) => order.at < time),
+      { at: time, points: path, heading: start.heading },
+    ],
   }
 }
 export function demo(): Formation[] {

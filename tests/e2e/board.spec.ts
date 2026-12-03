@@ -102,8 +102,11 @@ test('三维右键拖动转视角，单击才在原处部署并开始画线', as
 })
 
 test('从港湾进入基地争夺，跨过三分钟仍在运行并可倒看减员', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?view=harbor')
   await page.getByRole('link', { name: '基地争夺' }).click()
+  await expect(page.getByTestId('battle-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 25000,
+  })
   const score = page.getByRole('region', { name: '基地战况' })
   const slider = page.getByRole('slider', { name: '演习时间' })
   await expect(score).toContainText('蓝方大本营')

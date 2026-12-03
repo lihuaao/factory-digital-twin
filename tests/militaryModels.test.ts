@@ -40,12 +40,19 @@ it('每种模板都能生成有限尺寸的可见模型，并把拾取ID传递�
   expect([...covered].sort()).toEqual(Object.keys(modelNames).sort())
   expect(errors).not.toHaveBeenCalled()
   errors.mockRestore()
-})
+}, 30000) // 全编队几何预算检查，给软件渲染/并行构建机器留出时间。
 
 it('新版单体保持浏览器几何预算，迷彩属性与法线完整', () => {
   for (const kind of Object.keys(modelNames) as (keyof typeof modelNames)[]) {
     const materials = modelMaterials('blue')
     const root = buildMilitaryModel(kind, materials)
+    if (['tank', 'ifv', 'howitzer'].includes(kind)) {
+      const turret = root.getObjectByName('aiming-turret')!
+      expect(turret.userData.turret).toBe(true)
+      turret.rotation.y = Math.PI / 2
+      expect(root.rotation.y).toBe(0)
+      expect(turret.children.length).toBeGreaterThan(0)
+    }
     let triangles = 0
     root.traverse((o) => {
       if (!(o instanceof T.Mesh)) return

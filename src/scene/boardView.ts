@@ -20,7 +20,12 @@ import { buildBaseSites } from './baseSites'
 import type { FieldFrame } from '../domain/fieldSimulation'
 import { buildHarborSites } from './harborSites'
 import type { MatchFrame, Site } from '../domain/harborMatch'
+import { createCombatEffects } from './combatEffects'
+import { battleCenter } from '../domain/skirmish'
+import type { RangedFrame } from '../domain/rangedCombat'
 export interface BoardView {
+  combat?: RangedFrame
+  ranges?: boolean
   base?: FieldFrame
   places?: Site[]
   matchFrame?: MatchFrame
@@ -103,14 +108,15 @@ export function createBoardView(
   const elevation = (x: number, z: number) => groundHeight(x, z, terrain)
   const atTime = (unit: Formation, time: number) => positionAt(unit, time, terrain)
   const scene = new T.Scene()
+  const combatEffects = createCombatEffects(scene)
   scene.background = new T.Color('#a6b3ac')
   scene.fog = new T.FogExp2('#a6b3ac', terrain.map ? 0.32 / terrain.z : 0.00125)
-  const renderer = new T.WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+  const renderer = new T.WebGLRenderer({ antialias: !read().combat })
+  renderer.setPixelRatio(Math.min(devicePixelRatio, read().combat ? 1 : 1.5))
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.04
-  renderer.shadowMap.enabled = true
+  renderer.shadowMap.enabled = !read().combat
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.domElement.setAttribute('aria-label', '海湾三维编排地图')
   container.appendChild(renderer.domElement)
@@ -206,7 +212,11 @@ export function createBoardView(
       : expanded
         ? 1250
         : 690
-    if (top && expanded) {
+    if (read().combat && !top) {
+      const [x, z] = battleCenter(bounds)
+      orbit.target.set(x - 30, elevation(x, z), z)
+      camera.position.copy(orbit.target).add(new T.Vector3(60, 270, 280))
+    } else if (top && expanded) {
       const fit = Math.max(bounds.z, bounds.x / Math.max(camera.aspect, 0.15))
       camera.position.set(0, (fit / Math.tan(T.MathUtils.degToRad(camera.fov / 2))) * 1.12, 1)
       orbit.target.set(0, 0, 0)
@@ -344,6 +354,7 @@ export function createBoardView(
     return item
   }
   function drawPaths(s: BoardView, u: Formation, m: ReturnType<typeof modelFor>) {
+    if (!s.paths && !m.line) return
     const order = u.orders
       .slice()
       .reverse()
@@ -479,7 +490,7 @@ export function createBoardView(
           )
         }
       }
-    if (s.effects)
+    if (s.effects && !s.combat)
       s.frame.contacts.forEach(({ a, b }, index) => {
         const one = models.get(a)?.root.position,
           two = models.get(b)?.root.position
@@ -540,7 +551,7 @@ export function createBoardView(
   let lastRender = 0
   let slowFrames = 0
   let sampledFrames = 0
-  const fullRatio = Math.min(devicePixelRatio, 1.5)
+  const fullRatio = Math.min(devicePixelRatio, read().combat ? 1 : 1.5)
   let raf = 0,
     lastPaint = -100
   let lastView: BoardView | undefined
@@ -572,7 +583,9 @@ export function createBoardView(
     orbit.update()
     camera.updateMatrixWorld()
     coast.setDistant(
-      !!s.matchFrame && s.formations.length >= 16 && camera.position.distanceTo(orbit.target) > 180,
+      (!!s.matchFrame || !!s.combat) &&
+        s.formations.length >= 16 &&
+        camera.position.distanceTo(orbit.target) > 180,
     )
     coast.tick(s.time)
     renderMission(s)
@@ -640,9 +653,10 @@ export function createBoardView(
       const sin = Math.sin(heading),
         cos = Math.cos(heading)
       const distant =
-        !!s.matchFrame &&
+        (!!s.matchFrame || !!s.combat) &&
         s.formations.length >= 16 &&
-        camera.position.distanceTo(m.root.position) > 180
+        camera.position.distanceTo(m.root.position) >
+          (s.combat ? (u.id === s.selected ? 145 : 65) : 180)
       const remaining = memberCount(u, s.frame.strength[u.id])
       m.distant.count = remaining
       m.distant.visible = distant
@@ -672,6 +686,20 @@ export function createBoardView(
         }
         child.traverse((part) => {
           if (part.userData.spin) part.rotation.y = s.time * part.userData.spin
+          if (part.userData.turret) {
+            const lock = s.combat?.engagements.find((e) => e.source === u.id)
+            const target = lock && s.formations.find((f) => f.id === lock.target)
+            const aim = target
+              ? atTime(target, s.time)
+              : lock
+                ? s.base?.sites.find((site) => site.id === lock.target)?.p
+                : undefined
+            if (aim) {
+              const x = 'x' in aim ? aim.x : aim[0],
+                z = 'z' in aim ? aim.z : aim[1]
+              part.rotation.y = Math.atan2(x - wx, z - wz) - heading
+            } else part.rotation.y = 0
+          }
         })
       }
       if (u.id === s.selected) {
@@ -687,6 +715,8 @@ export function createBoardView(
         const losses =
           remaining < formationInfo(u).count ? ` · ${remaining}/${formationInfo(u).count}` : ''
         m.label.textContent = u.id + losses
+        m.label.classList.toggle('combat-label', !!s.combat)
+        m.label.style.setProperty('--health', `${s.frame.strength[u.id] ?? 0}%`)
         if (s.matchFrame) {
           const far = camera.position.distanceTo(orbit.target) > 340
           const key = u.team + Math.round(vec.x * 9) + '/' + Math.round(vec.y * 7)
@@ -709,8 +739,9 @@ export function createBoardView(
       }
     }
     drawEffects(s)
+    combatEffects.update(s)
     drawDraft(s)
-    const dense = !!s.matchFrame && s.formations.length >= 16
+    const dense = (!!s.matchFrame || !!s.combat) && s.formations.length >= 16
     const gap = now - lastRender
     if (dense && s.playing && measuredPlayback) {
       sampledFrames++
@@ -729,7 +760,9 @@ export function createBoardView(
       renderer.setPixelRatio(fullRatio)
     }
     renderer.shadowMap.enabled =
-      !dense || (camera.position.distanceTo(orbit.target) < 130 && renderer.getPixelRatio() >= 0.85)
+      !s.combat &&
+      (!dense ||
+        (camera.position.distanceTo(orbit.target) < 130 && renderer.getPixelRatio() >= 0.85))
     renderer.render(scene, camera)
     if (benchmark && s.playing && measuredPlayback && lastRender)
       performance.measure('harbor-frame', { start: lastRender, end: now })
@@ -787,6 +820,7 @@ export function createBoardView(
       renderer.domElement.removeEventListener('pointerup', pointerUp)
       renderer.domElement.removeEventListener('pointermove', checkDrag)
       renderer.domElement.removeEventListener('pointercancel', pointerCancel)
+      combatEffects.dispose()
       release(scene)
       mats.forEach((m) => m.dispose())
       coast.texture.dispose()

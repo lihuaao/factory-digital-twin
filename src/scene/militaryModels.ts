@@ -155,6 +155,7 @@ export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMa
     }
   }
   function turret(artillery = false, light = false) {
+    const first = g.children.length
     const y = 2.05
     p.cylinder(light ? 0.65 : 1.18, 0.22, 0, y, 0, m.dark)
     const outline = light
@@ -196,6 +197,11 @@ export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMa
       p.rod([0.5, y + 1.25, -0.8], [0.5, y + 1.25, 0.1], 0.045, m.dark)
     }
     pole(-0.8, y + 0.7, -0.9, 1.4)
+    const pivot = new T.Group()
+    pivot.name = 'aiming-turret'
+    pivot.userData.turret = true
+    for (const part of g.children.slice(first)) pivot.add(part)
+    g.add(pivot)
   }
   if (humans.includes(kind)) {
     g.userData.walker = true
