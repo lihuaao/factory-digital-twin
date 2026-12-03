@@ -12,6 +12,9 @@ export const facilityGlyph = {
   depot: 'M0 -9L9 0L0 9L-9 0Z',
   barracks: 'M-10 8L0 -9L10 8ZM-3 8L0 2L3 8',
   trench: 'M-11 1H-5V-4H4V1H11V6H0V1H-2V6H-11Z',
+  lumberMill: 'M0 -11L-8 0H-4L-10 6H-2V11H2V6H10L4 0H8Z',
+  steelMill: 'M-10 8V-4H-5V-11H-1V-4L5 -8V-3H10V8Z',
+  chemicalPlant: 'M-7 -10H-1V-4L5 5V9H-11V5L-7 -4ZM5 -9H10V8H6',
 }
 export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
   const root = new T.Group()
@@ -216,6 +219,48 @@ export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
       box(4, 2.7, 3, -7, 1.35, 5, panels)
       windows(-8.2, 1.8, 6.55, 2)
       rail([-1, 0, 8], [9, 0, 8], 1.4)
+    } else if (site.kind === 'lumberMill') {
+      box(10, 4.2, 8, -2, 2.1, -2, panels)
+      box(12, 0.5, 10, -2, 4.5, -2, canvas)
+      box(4, 2.8, 0.15, -2, 1.4, 2.1, dark)
+      for (let i = 0; i < 8; i++) {
+        const log = p.cylinder(
+          0.55,
+          5.5,
+          5 + (i % 3) * 1.1,
+          0.65 + Math.floor(i / 3) * 0.9,
+          5,
+          earth,
+        )
+        log.rotation.x = Math.PI / 2
+      }
+      for (const x of [-9, 8]) {
+        p.cylinder(0.45, 5, x, 2.5, -6, earth)
+        p.add(new T.ConeGeometry(2.6, 5, 7), panels, x, 5, -6)
+      }
+      box(7, 0.8, 1.5, -3, 1, 6, metal)
+      p.add(new T.CylinderGeometry(1.2, 1.2, 0.16, 16), metal, -3, 1.8, 6).rotation.x = Math.PI / 2
+    } else if (site.kind === 'steelMill') {
+      archHangar(-3, -1, 12, 13, 6)
+      for (const x of [5, 8]) {
+        p.cylinder(1, 11, x, 5.5, -5, panels)
+        p.cylinder(1.2, 0.5, x, 10, -5, accent)
+      }
+      box(5, 3.5, 5, 6, 1.75, 1, metal)
+      box(2.5, 1.8, 0.1, 6, 1.4, 3.55, earth)
+      for (let i = 0; i < 5; i++) box(5, 0.35, 0.7, -4, 0.3 + (i % 2) * 0.4, 6 + i * 0.7, metal)
+    } else if (site.kind === 'chemicalPlant') {
+      for (const x of [-6, 0, 6]) {
+        p.cylinder(2.2, 5.5, x, 2.75, -3, white)
+        p.ellipsoid(x, 5.5, -3, 2.2, 0.6, 2.2, metal)
+        p.cylinder(2.25, 0.4, x, 3, -3, accent)
+        p.rod([x, 0.6, -3], [x, 0.6, 5], 0.2, metal)
+      }
+      p.rod([-6, 0.6, 5], [6, 0.6, 5], 0.2, metal)
+      box(8, 3, 4, -2, 1.5, 5, panels)
+      windows(-5, 2.1, 7.05, 4)
+      p.cylinder(0.9, 10, 7, 5, 4, metal)
+      rail([-10, 0, -8], [10, 0, -8], 1.6)
     } else if (site.kind === 'depot') {
       for (let i = 0; i < 18; i++) {
         const a = i * 2.4,

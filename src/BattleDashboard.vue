@@ -44,6 +44,8 @@ import { useMapStroke, svgPoint } from './composables/routeStroke'
 import QuickDeployMenu from './components/QuickDeployMenu.vue'
 import FormationPicker from './components/FormationPicker.vue'
 import FormationDetails from './components/FormationDetails.vue'
+import ResourceConstruction from './components/ResourceConstruction.vue'
+import { constructionQuote, formatCost } from './domain/constructionEconomy'
 import { deploymentType, type Deployment } from './domain/formationCatalog'
 import {
   baseDemo,
@@ -301,14 +303,23 @@ function mapContext(p: Point2, e: MouseEvent) {
 }
 function startFacility(kind: Facility) {
   if (end.value) return
+  const quote =
+    baseFrame.value && constructionQuote(baseFrame.value.economy, kind, team.value, time.value)
+  if (!quote || quote.reason) {
+    hint.value = quote?.reason ?? '尚未进入基地建设'
+    return
+  }
   cancel()
   edit.value = 'place'
   facilityTool.value = kind
-  hint.value = `点击陆地布置${facilityName[kind]}`
+  hint.value = `点击陆地布置${facilityName[kind]} · ${formatCost(quote.cost)}`
 }
 function buildFacility(p: Point2, kind: Facility) {
   if (end.value) return
   try {
+    const quote =
+      baseFrame.value && constructionQuote(baseFrame.value.economy, kind, team.value, time.value)
+    if (!quote || quote.reason) throw Error(quote?.reason ?? '尚未进入基地建设')
     const site = addFacility(
       extraSites.value,
       kind,
@@ -318,6 +329,8 @@ function buildFacility(p: Point2, kind: Facility) {
       bounds.value,
     )
     remember(formations.value, expanded.value, [...extraSites.value, site])
+    if (!baseFrame.value?.sites.some((s) => s.id === site.id))
+      throw Error('建设未通过资源或位置校验')
     cancel()
     hint.value = `${site.name} 已布置`
   } catch (error) {
@@ -583,21 +596,23 @@ onBeforeUnmount(() => {
               class="base-row"
             >
               <button @click="scene?.locate(d.p)">{{ d.name }}</button><span>{{
-                baseFrame.lines[d.id]?.status ?? occupancyName[baseFrame.occupancy[d.id]!]
+                baseFrame.economy.production[d.id] ??
+                baseFrame.lines[d.id]?.status ??
+                occupancyName[baseFrame.occupancy[d.id]!]
               }}</span>
             </div>
           </details>
-          <div class="field-build" aria-label="设施布置">
-            <button
-              v-for="(name, k) in facilityName"
-              :key="k"
-              :disabled="!!end"
-              @click="startFacility(k)"
-              :aria-pressed="facilityTool === k"
-            >
-              布置{{ name }}
-            </button>
-          </div>
+          <ResourceConstruction
+            :economy="baseFrame.economy"
+            :team="team"
+            :time="time"
+            :supply="baseFrame.supply[team]"
+            :sites="baseFrame.sites"
+            :selected="facilityTool"
+            :disabled="!!end"
+            @build="startFacility"
+            @locate="scene?.locate($event.p)"
+          />
           <details class="field-facilities" open>
             <summary>采矿与生产 · {{ occupancyName[team] }}</summary>
             <template v-for="site in baseFrame.sites.filter((s) => s.team === team)" :key="site.id">
@@ -953,6 +968,8 @@ onBeforeUnmount(() => {
       :team="team"
       :full="full"
       :facilities="baseMode"
+      :economy="baseFrame?.economy"
+      :time="time"
       @facility="buildFacility"
       @choose="placeAndRoute"
     />

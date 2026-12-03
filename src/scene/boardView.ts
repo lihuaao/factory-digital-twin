@@ -23,6 +23,8 @@ import type { MatchFrame, Site } from '../domain/harborMatch'
 import { createCombatEffects } from './combatEffects'
 import { battleCenter } from '../domain/skirmish'
 import type { RangedFrame } from '../domain/rangedCombat'
+import { createDamageEffects } from './damageEffects'
+import { damageDescription, memberHealth } from '../domain/combatStatus'
 export interface BoardView {
   combat?: RangedFrame
   ranges?: boolean
@@ -109,6 +111,7 @@ export function createBoardView(
   const atTime = (unit: Formation, time: number) => positionAt(unit, time, terrain)
   const scene = new T.Scene()
   const combatEffects = createCombatEffects(scene)
+  const damageEffects = createDamageEffects(scene)
   scene.background = new T.Color('#a6b3ac')
   scene.fog = new T.FogExp2('#a6b3ac', terrain.map ? 0.32 / terrain.z : 0.00125)
   const renderer = new T.WebGLRenderer({ antialias: !read().combat })
@@ -673,9 +676,16 @@ export function createBoardView(
           const rise = elevation(wx + 2 * sin, wz + 2 * cos) - elevation(wx - 2 * sin, wz - 2 * cos)
           child.rotation.x = -Math.atan2(rise, 4)
         } else if (child.userData.walker) {
+          const health = s.combat ? memberHealth(u, s.frame.strength[u.id]!, member) : 100
+          const injury = (100 - health) / 100
+          child.rotation.x = injury * 0.4
+          child.rotation.z = injury * (moving ? 0.16 * Math.sin(phase / 2) : 0.12)
+          child.position.y -= injury * 0.45
           for (const part of child.children)
             if (part.userData.swing)
-              part.rotation.x = moving ? 0.46 * Math.sin(phase) * part.userData.swing : 0
+              part.rotation.x = moving
+                ? (0.46 - injury * 0.28) * Math.sin(phase) * part.userData.swing
+                : injury * 0.2
         } else if (u.kind === 'fleet') {
           child.rotation.z = 0.023 * Math.sin(s.time * 1.45 + member)
           const wake = child.getObjectByName('wake')
@@ -701,6 +711,10 @@ export function createBoardView(
             } else part.rotation.y = 0
           }
         })
+        if (s.combat && !child.userData.walker && u.kind !== 'fleet') {
+          const injury = 1 - memberHealth(u, s.frame.strength[u.id]!, member) / 100
+          child.rotation.z = injury * 0.12
+        }
       }
       if (u.id === s.selected) {
         ring.visible = true
@@ -716,6 +730,10 @@ export function createBoardView(
           remaining < formationInfo(u).count ? ` · ${remaining}/${formationInfo(u).count}` : ''
         m.label.textContent = u.id + losses
         m.label.classList.toggle('combat-label', !!s.combat)
+        m.label.classList.toggle('damaged', !!s.combat && s.frame.strength[u.id]! < 100)
+        const hit = s.combat?.hits[u.id]
+        m.label.classList.toggle('hit', !!hit && s.time - hit.time >= 0 && s.time - hit.time < 0.9)
+        if (s.combat) m.label.title = `${u.id} · ${damageDescription(u, s.frame.strength[u.id]!)}`
         m.label.style.setProperty('--health', `${s.frame.strength[u.id] ?? 0}%`)
         if (s.matchFrame) {
           const far = camera.position.distanceTo(orbit.target) > 340
@@ -740,6 +758,7 @@ export function createBoardView(
     }
     drawEffects(s)
     combatEffects.update(s)
+    damageEffects.update(s)
     drawDraft(s)
     const dense = (!!s.matchFrame || !!s.combat) && s.formations.length >= 16
     const gap = now - lastRender
@@ -821,6 +840,7 @@ export function createBoardView(
       renderer.domElement.removeEventListener('pointermove', checkDrag)
       renderer.domElement.removeEventListener('pointercancel', pointerCancel)
       combatEffects.dispose()
+      damageEffects.dispose()
       release(scene)
       mats.forEach((m) => m.dispose())
       coast.texture.dispose()

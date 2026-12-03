@@ -23,8 +23,10 @@ import {
 import type { Point2, Team } from './scenario'
 
 import { productionTick, type FactoryCommand, type Line } from './fieldProduction'
+import { economyTick, purchaseFacility, type Economy } from './constructionEconomy'
 export type RouteCommand = Order & { unit: string }
 export type FieldFrame = BaseFrame & {
+  economy: Economy
   sites: BaseSite[]
   protectedUnits: Set<string>
   activity: string[]
@@ -39,18 +41,18 @@ export function addFacility(
   p: Point2,
   at: number,
   bounds: MapBounds,
+  initialSites: BaseSite[] = startingSites(bounds),
 ): BaseSite {
   if (existing.length >= 24) throw Error('本局最多新增 24 处设施')
   if (!validPoint('walkers', p, bounds)) throw Error('请选择地图内的陆地')
-  if ([...startingSites(bounds), ...existing].some((s) => distance(s.p, p) < 14))
+  if ([...initialSites, ...existing].some((s) => distance(s.p, p) < 14))
     throw Error('这里离已有设施太近，请换一个位置')
-  const owned = kind === 'barracks' || kind === 'factory' || kind === 'refinery'
   const number = existing.length + 1
   return {
     id: `site-${number}`,
     kind,
-    name: `${owned ? occupancyName[team] : ''}${facilityName[kind]} ${number}`,
-    team: owned ? team : undefined,
+    name: `${occupancyName[team]}${facilityName[kind]} ${number}`,
+    team,
     p,
     at,
   }
@@ -92,7 +94,6 @@ export function* fieldSteps(
     tasks: Record<string, string> = {}
   const baseSites = startingSites(bounds)
   let sites = baseSites
-  const activationTimes = new Set(extra.map((s) => s.at))
 
   const report = (t: number, text: string) => {
     activity.push(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} ${text}`)
@@ -106,7 +107,25 @@ export function* fieldSteps(
       delete tasks[u.id]
       return false
     })
-    if (activationTimes.has(t)) sites = [...baseSites, ...extra.filter((s) => s.at <= t)]
+    const supply = previous ? { ...previous.supply } : { blue: 0, red: 0 }
+    const economy = economyTick(previous?.economy, sites, supply, previous?.occupancy ?? {}, t)
+    for (const site of extra.filter((s) => s.at === t)) {
+      try {
+        if (!site.team || site.kind === 'hq') throw Error('建设记录缺少所属阵营或设施类型')
+        addFacility(
+          sites.filter((s) => !baseSites.some((b) => b.id === s.id)),
+          site.kind,
+          site.team,
+          site.p,
+          t,
+          bounds,
+        )
+        purchaseFacility(economy, site.kind, site.team, t)
+        sites = [...sites, site]
+      } catch (error) {
+        report(t, `${site.name}建设失败：${(error as Error).message}`)
+      }
+    }
     const trenches = sites.filter((s) => s.kind === 'trench')
     const protectedUnits = new Set<string>()
     for (const u of units) {
@@ -120,7 +139,14 @@ export function* fieldSteps(
         retiredAt.set(u.id, t)
     let standing = Object.values(tick.strength).filter(Boolean).length
     for (const id of protectedUnits) if (!tick.strength[id]) protectedUnits.delete(id)
-    const state = advanceBase(units, tick, t, sites, previous, bounds)
+    const state = advanceBase(
+      units,
+      tick,
+      t,
+      sites,
+      previous ? { ...previous, supply } : undefined,
+      bounds,
+    )
     const lines: Record<string, Line> = {}
     if (!state.winner) {
       const commands = production.filter((c) => c.at === t)
@@ -197,6 +223,7 @@ export function* fieldSteps(
     if (activity.length > 4) activity.splice(0, activity.length - 4)
     previous = {
       ...state,
+      economy,
       lines: state.winner ? (previous?.lines ?? {}) : lines,
       sites,
       protectedUnits,

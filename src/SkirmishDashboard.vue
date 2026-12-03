@@ -16,9 +16,14 @@ import {
 } from '@lucide/vue'
 import BoardScene from './components/BoardScene.vue'
 import ModelGallery from './components/ModelGallery.vue'
+import ResourceConstruction from './components/ResourceConstruction.vue'
+import { facilityName, type BaseSite, type Facility } from './domain/baseMatch'
+import { addFacility } from './domain/fieldSimulation'
+import { constructionQuote, formatCost } from './domain/constructionEconomy'
 import { atTime, bayBounds, coast, formatTime, memberCount } from './domain/battleBoard'
 import { formationInfo, modelNames } from './domain/formationCatalog'
 import { armament, attackEnvelope, domainNames } from './domain/weaponRules'
+import { ammunitionSummary, damageDescription } from './domain/combatStatus'
 import {
   canMove,
   createSkirmishPlayback,
@@ -40,7 +45,10 @@ const seed = skirmishDemo(bounds)
 // 稳定引用让暂停后的场景可以停止重绘，避免每帧新数组使脏检查失效。
 const emptyDraft: Point2[] = []
 const commands = shallowRef<TacticalCommand[]>([])
-let sample = createSkirmishPlayback(bounds, commands.value, seed)
+const construction = shallowRef<BaseSite[]>([])
+const facilityTool = ref<Facility>()
+const commandTab = ref<'units' | 'resources'>('units')
+let sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
 const snapshot = shallowRef(sample(0))
 const time = ref(0),
   playing = ref(false),
@@ -69,7 +77,53 @@ const members = (side: Team) =>
   snapshot.value.units
     .filter((u) => u.team === side)
     .reduce((sum, u) => sum + memberCount(u, snapshot.value.board.strength[u.id]), 0)
-const events = computed(() => snapshot.value.board.events.slice(-4).reverse())
+const eventScope = ref<'selected' | 'all'>('selected')
+const stocks = computed(() => snapshot.value.board.ammunition[selected.value] ?? [])
+const ammo = computed(() => ammunitionSummary(stocks.value))
+const condition = computed(() => damageDescription(chosen.value, strength.value))
+const lastHit = computed(() => snapshot.value.board.hits[selected.value])
+const ammoRows = computed(() =>
+  [...new Set(stocks.value.map((s) => s.model))].map((model) => {
+    const all = stocks.value.filter((s) => s.model === model)
+    const active = all.filter((s) => s.active)
+    const armed = active.filter((s) => s.remaining > 0)
+    const ready = armed.some((s) => s.readyAt <= time.value)
+    const cooldown = Math.max(0, Math.ceil(Math.min(...armed.map((s) => s.readyAt)) - time.value))
+    return {
+      model,
+      ...ammunitionSummary(all),
+      state: !active.length
+        ? '已退出'
+        : !armed.length
+          ? '缺弹停火'
+          : ready
+            ? '可开火'
+            : `装填 ${cooldown} 秒`,
+    }
+  }),
+)
+const events = computed(() =>
+  snapshot.value.board.events
+    .filter(
+      (e) =>
+        eventScope.value === 'all' ||
+        e.source === selected.value ||
+        e.target === selected.value ||
+        e.text.includes(selected.value),
+    )
+    .slice(-12)
+    .reverse(),
+)
+const eventNames = {
+  contact: '交火',
+  end: '脱离',
+  leave: '退出',
+  loss: '减员',
+  fire: '射击',
+  hit: '命中',
+  ammo: '缺弹',
+  resupply: '补弹',
+}
 const markers = computed(() =>
   snapshot.value.units
     .filter((u) => snapshot.value.board.strength[u.id])
@@ -96,7 +150,7 @@ const read = (): BoardView => ({
   time: time.value,
   playing: playing.value,
   selected: selected.value,
-  edit: moving.value ? 'place' : 'view',
+  edit: moving.value || facilityTool.value ? 'place' : 'view',
   draft: emptyDraft,
   paths: false,
   labels: labels.value,
@@ -106,21 +160,40 @@ const read = (): BoardView => ({
 function select(id: string) {
   selected.value = id
   moving.value = false
+  facilityTool.value = undefined
+}
+function changeTab(tab: 'units' | 'resources') {
+  commandTab.value = tab
+  facilityTool.value = undefined
+  moving.value = false
+}
+function changeTeam(side: Team) {
+  team.value = side
+  facilityTool.value = undefined
+}
+function toggleMove() {
+  moving.value = !moving.value
+  facilityTool.value = undefined
 }
 function seek(value: number) {
   playing.value = false
   moving.value = false
+  facilityTool.value = undefined
   snapshot.value = sample(value)
+  if (!snapshot.value.units.some((u) => u.id === selected.value)) selected.value = 'B-01'
   time.value = Math.min(value, snapshot.value.winner ? snapshot.value.second : skirmishDuration)
+  if (time.value > 0) started.value = true
 }
 function command(action: TacticalCommand['action'], ids: string[], point?: Point2) {
   const at = Math.floor(time.value)
   // 从历史时刻接管会创建一条新的指令分支，未来指令被替换，过去不变。
   commands.value = [...commands.value.filter((c) => c.at <= at), { at, ids, action, point }]
-  sample = createSkirmishPlayback(bounds, commands.value, seed)
+  construction.value = construction.value.filter((s) => s.at <= at)
+  sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
   snapshot.value = sample(at)
   time.value = at
   moving.value = false
+  facilityTool.value = undefined
   started.value = true
 }
 function assault() {
@@ -146,6 +219,7 @@ function togglePlay() {
 }
 function reset() {
   commands.value = []
+  construction.value = []
   sample = createSkirmishPlayback(bounds, [], seed)
   seek(0)
   started.value = false
@@ -154,6 +228,36 @@ function reset() {
   scene.value?.home()
 }
 function point(p: Point2) {
+  if (facilityTool.value) {
+    try {
+      if (snapshot.value.winner) return
+      const at = Math.floor(time.value)
+      const quote = constructionQuote(
+        snapshot.value.field.economy,
+        facilityTool.value,
+        team.value,
+        at,
+      )
+      if (quote.reason) throw Error(quote.reason)
+      const kept = construction.value.filter((s) => s.at <= at)
+      const initial = snapshot.value.field.sites.filter(
+        (s) => !construction.value.some((c) => c.id === s.id),
+      )
+      const site = addFacility(kept, facilityTool.value, team.value, p, at, bounds, initial)
+      construction.value = [...kept, site]
+      commands.value = commands.value.filter((c) => c.at <= at)
+      sample = createSkirmishPlayback(bounds, commands.value, seed, construction.value)
+      snapshot.value = sample(at)
+      if (!snapshot.value.field.sites.some((s) => s.id === site.id))
+        throw Error('建设未通过资源或位置校验')
+      time.value = at
+      notice.value = `${site.name}建成 · 消耗 ${formatCost(quote.cost)} · 同类冷却 ${quote.cooldown} 秒`
+      facilityTool.value = undefined
+    } catch (error) {
+      notice.value = (error as Error).message
+    }
+    return
+  }
   if (!moving.value) {
     scene.value?.locate(p)
     return
@@ -164,6 +268,17 @@ function point(p: Point2) {
   }
   command('move', [selected.value], p)
   notice.value = `${selected.value} 已接收移动指令，抵达后恢复自主交战。`
+}
+function startFacility(kind: Facility) {
+  if (snapshot.value.winner) return
+  const quote = constructionQuote(snapshot.value.field.economy, kind, team.value, time.value)
+  if (quote.reason) {
+    notice.value = quote.reason
+    return
+  }
+  moving.value = false
+  facilityTool.value = kind
+  notice.value = `在地图选择${facilityName[kind]}位置 · 消耗 ${formatCost(quote.cost)} · Esc 取消`
 }
 function mapPoint(e: MouseEvent) {
   point(svgPoint(e.currentTarget as SVGSVGElement, e))
@@ -178,12 +293,16 @@ function watchFront() {
   scene.value?.follow()
 }
 function key(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    moving.value = false
+    facilityTool.value = undefined
+    return
+  }
   if ((e.target as HTMLElement).closest('input,select,button,a,textarea')) return
   if (e.code === 'Space') {
     e.preventDefault()
     togglePlay()
   }
-  if (e.key === 'Escape') moving.value = false
 }
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -209,7 +328,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="board rts-board" :class="{ 'board-edit': moving }">
+  <main class="board rts-board" :class="{ 'board-edit': moving || facilityTool }">
     <BoardScene
       ref="scene"
       :read="read"
@@ -236,7 +355,10 @@ onBeforeUnmount(() => {
 
     <section class="rts-score" aria-label="即时战况">
       <div class="blue">
-        <span>蓝方联军</span><b>{{ living('blue') }}<small> / 13 队</small></b
+        <span>蓝方联军</span
+        ><b
+          >{{ living('blue')
+          }}<small> / {{ snapshot.units.filter((u) => u.team === 'blue').length }} 队</small></b
         ><em>{{ members('blue') }} 成员 · 基地 {{ snapshot.field.hp.blue }}%</em>
       </div>
       <div class="rts-vs">
@@ -244,7 +366,10 @@ onBeforeUnmount(() => {
         ><small>{{ snapshot.board.engagements.length }} 条火力连线</small>
       </div>
       <div class="red">
-        <span>红方联军</span><b>{{ living('red') }}<small> / 13 队</small></b
+        <span>红方联军</span
+        ><b
+          >{{ living('red')
+          }}<small> / {{ snapshot.units.filter((u) => u.team === 'red').length }} 队</small></b
         ><em>{{ members('red') }} 成员 · 基地 {{ snapshot.field.hp.red }}%</em>
       </div>
     </section>
@@ -318,6 +443,18 @@ onBeforeUnmount(() => {
           height="14"
           :fill="hq.team === 'blue' ? '#70dbed' : '#ff937f'"
         />
+        <rect
+          v-for="site in snapshot.field.sites.filter((s) => s.kind !== 'hq')"
+          :key="site.id"
+          :data-site="site.id"
+          :x="site.p[0] - 4"
+          :y="site.p[1] - 4"
+          width="8"
+          height="8"
+          :fill="site.team === 'blue' ? '#719da2' : site.team === 'red' ? '#bc8f79' : '#c9bc7d'"
+        >
+          <title>{{ site.name }}</title>
+        </rect>
         <circle
           v-for="u in markers"
           :key="u.id"
@@ -333,19 +470,25 @@ onBeforeUnmount(() => {
       <button class="rts-assault" :disabled="!!snapshot.winner" @click="assault">
         <MoveUpRight />全军出击<ChevronRight />
       </button>
-      <p class="rts-assault-note">双方 26 支编队 · 海陆空协同</p>
+      <p class="rts-assault-note">开局 26 支编队 · 采矿支持后续增援</p>
+      <div class="rts-workspace-tabs">
+        <button :aria-pressed="commandTab === 'units'" @click="changeTab('units')">部队指挥</button
+        ><button :aria-pressed="commandTab === 'resources'" @click="changeTab('resources')">
+          资源建设
+        </button>
+      </div>
       <div class="rts-team-tabs">
         <button
           v-for="side in ['blue', 'red'] as const"
           :key="side"
           :class="side"
           :aria-pressed="team === side"
-          @click="team = side"
+          @click="changeTeam(side)"
         >
           {{ side === 'blue' ? '蓝方部队' : '红方部队' }} · {{ living(side) }}
         </button>
       </div>
-      <div class="rts-roster" aria-label="对战编队列表">
+      <div v-show="commandTab === 'units'" class="rts-roster" aria-label="对战编队列表">
         <button
           v-for="u in roster"
           :key="u.id"
@@ -362,15 +505,103 @@ onBeforeUnmount(() => {
           ><i :style="{ '--hp': `${snapshot.board.strength[u.id] ?? 0}%` }" />
         </button>
       </div>
+      <div v-show="commandTab === 'resources'" class="rts-resource-panel">
+        <ResourceConstruction
+          :economy="snapshot.field.economy"
+          :team="team"
+          :time="time"
+          :supply="snapshot.field.supply[team]"
+          :sites="snapshot.field.sites"
+          :selected="facilityTool"
+          :disabled="!!snapshot.winner"
+          @build="startFacility"
+          @locate="scene?.locate($event.p)"
+        />
+        <p v-if="facilityTool" role="status">
+          正在选址：{{ facilityName[facilityTool]
+          }}<button @click="facilityTool = undefined">取消选址</button>
+        </p>
+        <details class="rts-production">
+          <summary>兵营与工厂 · 自动训练</summary>
+          <p
+            v-for="site in snapshot.field.sites.filter(
+              (s) => s.team === team && snapshot.field.lines[s.id],
+            )"
+            :key="site.id"
+          >
+            {{ site.name }}：{{ snapshot.field.lines[site.id]!.status }}
+          </p>
+          <small
+            >兵营每队消耗 12 采矿物资，训练 12 秒；战车工厂每队 18 物资，制造 18 秒。最多同时存活 32
+            队。</small
+          >
+        </details>
+      </div>
+      <section v-show="commandTab === 'units'" class="rts-feed" aria-label="战场动态">
+        <div class="rts-feed-heading">
+          <b>战场动态</b><span>{{ selected }} · 模拟数据</span>
+        </div>
+        <div
+          class="rts-ammo-summary"
+          aria-label="弹药状态"
+          :class="{ low: ammo.capacity > 0 && ammo.remaining <= ammo.capacity * 0.25 }"
+        >
+          <div>
+            <span>可用弹药</span
+            ><b data-testid="ammo-remaining">{{
+              stocks.length ? `${ammo.remaining} / ${ammo.capacity}` : '无武装'
+            }}</b>
+          </div>
+          <div>
+            <span>累计消耗</span><b data-testid="ammo-spent">{{ ammo.spent }}<small> 份</small></b>
+          </div>
+          <div>
+            <span>累计补给</span><b>{{ ammo.resupplied }}<small> 份</small></b>
+          </div>
+        </div>
+        <details v-if="stocks.length" class="rts-ammo-detail">
+          <summary>
+            弹药明细 ·
+            {{ snapshot.board.support?.[selected]?.logistics ? '后勤覆盖' : '无后勤覆盖' }}
+          </summary>
+          <p v-for="row in ammoRows" :key="row.model">
+            <b>{{ modelNames[row.model] }}</b><span
+              >{{ row.remaining }} / {{ row.capacity }} 份</span
+            ><small>{{ row.state }}</small>
+          </p>
+          <small
+            >每次射击消耗 1 份（枪械为点射）；60 格内存活后勤每 10 秒补充
+            20%。仅统计在役武器容量，损毁遗失 {{ ammo.lost }} 份。</small
+          >
+        </details>
+        <p class="rts-damage-status" data-testid="damage-status">{{ condition }}</p>
+        <p v-if="lastHit" class="rts-last-hit">
+          {{ formatTime(lastHit.time) }} 受击 −{{ lastHit.damage }} · 累计承伤 {{ lastHit.total }}
+        </p>
+        <div class="rts-event-tabs">
+          <button :aria-pressed="eventScope === 'selected'" @click="eventScope = 'selected'">
+            当前编队
+          </button>
+          <button :aria-pressed="eventScope === 'all'" @click="eventScope = 'all'">全部事件</button>
+        </div>
+        <div class="rts-event-list" tabindex="0" aria-label="战场事件记录">
+          <p v-if="!events.length" class="rts-event-empty">
+            暂无事件，出击后显示射击、命中与补弹记录。
+          </p>
+          <p
+            v-for="(event, i) in events"
+            :key="`${event.time}:${event.kind}:${i}`"
+            :data-kind="event.kind"
+          >
+            <span
+              ><time>{{ formatTime(event.time) }}</time
+              ><em>{{ eventNames[event.kind] }}</em></span
+            >{{ event.text }}
+          </p>
+        </div>
+      </section>
       <button class="rts-gallery" @click="gallery = true">装备图鉴与模型预览 ↗</button>
     </aside>
-
-    <section v-if="events.length" class="rts-feed" aria-label="战场动态">
-      <span>战场动态</span>
-      <p v-for="(event, i) in events" :key="i">
-        <time>{{ formatTime(event.time) }}</time>{{ event.text }}
-      </p>
-    </section>
     <section v-if="snapshot.winner" class="rts-result" role="status">
       <Flag />
       <h2>{{ result }}</h2>
@@ -396,6 +627,7 @@ onBeforeUnmount(() => {
                 info.count
               }}</span
             >
+            <span class="rts-condition">{{ condition }}</span>
           </div>
         </div>
         <div class="rts-weapons">
@@ -415,7 +647,7 @@ onBeforeUnmount(() => {
           <button
             :disabled="!strength || !!snapshot.winner"
             :aria-pressed="moving"
-            @click="moving = !moving"
+            @click="toggleMove"
           >
             <MoveUpRight />移动</button
           ><button :disabled="!strength || !!snapshot.winner" @click="selectedOrder('hold')">

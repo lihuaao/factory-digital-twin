@@ -5,8 +5,18 @@ import type { Deployment } from '../domain/formationCatalog'
 import FormationPicker from './FormationPicker.vue'
 import { facilityName, type Facility } from '../domain/baseMatch'
 import type { Point2, Team } from '../domain/scenario'
+import { constructionQuote, formatCost, type Economy } from '../domain/constructionEconomy'
 
-const props = defineProps<{ bounds: MapBounds; team: Team; full: boolean; facilities?: boolean }>()
+const props = defineProps<{
+  bounds: MapBounds
+  team: Team
+  full: boolean
+  facilities?: boolean
+  economy?: Economy
+  time?: number
+}>()
+const quote = (kind: Facility) =>
+  props.economy ? constructionQuote(props.economy, kind, props.team, props.time ?? 0) : undefined
 const emit = defineEmits<{
   choose: [point: Point2, kind: Deployment]
   facility: [point: Point2, kind: Facility]
@@ -84,10 +94,13 @@ defineExpose({ open })
       <button
         v-for="(name, k) in facilityName"
         :key="k"
-        :disabled="!validPoint('walkers', anchor.point, bounds)"
+        :aria-label="`布置${name}`"
+        :disabled="!validPoint('walkers', anchor.point, bounds) || !!quote(k)?.reason"
+        :title="quote(k)?.reason"
         @click="chooseFacility(k)"
       >
-        布置{{ name }}
+        布置{{ name
+        }}<small v-if="quote(k)">{{ quote(k)!.reason || formatCost(quote(k)!.cost) }}</small>
       </button>
     </template>
     <span>{{ reason || '左键拖动画线，右键完成' }}</span>

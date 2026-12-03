@@ -89,10 +89,9 @@ export function createCombatEffects(scene: T.Scene) {
           const duration =
             shot.projectile === 'bullet' ? 0.28 : shot.projectile === 'arc' ? 0.9 : 0.7
           const f = Math.min(1, age / duration)
-          const offset = ((shot.slot % 3) - 1) * 2
           const point = (fraction: number) =>
             new T.Vector3(
-              T.MathUtils.lerp(shot.from.x + offset, shot.to.x, fraction),
+              T.MathUtils.lerp(shot.from.x, shot.to.x, fraction),
               T.MathUtils.lerp(shot.from.y + 3, shot.to.y + 2, fraction) +
                 (shot.projectile === 'arc'
                   ? Math.sin(fraction * Math.PI) * 35

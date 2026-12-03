@@ -1,4 +1,5 @@
 import { formationInfo, type FormationType, type ModelKind } from './formationCatalog'
+import type { Ammunition } from './combatStatus'
 
 // 全部为虚构游戏格数和耐久点，不对应真实装备射程或性能。按编队中心测量水平距离。
 export type TargetDomain = 'land' | 'sea' | 'air'
@@ -10,6 +11,7 @@ export type Weapon = {
   damage: number
   targets: TargetDomain[]
   projectile: Projectile
+  capacity: number
 }
 const weapon = (
   range: number,
@@ -18,7 +20,16 @@ const weapon = (
   targets: TargetDomain[],
   projectile: Projectile = 'shell',
   minRange = 0,
-): Weapon => ({ range, minRange, interval, damage, targets, projectile })
+): Weapon => ({
+  range,
+  minRange,
+  interval,
+  damage,
+  targets,
+  projectile,
+  // 每份表示一次模拟射击（枪械为一轮点射），不是现实载弹量。
+  capacity: { bullet: 36, shell: 18, arc: 12, missile: 10 }[projectile],
+})
 export const weapons: Record<ModelKind, Weapon | null> = {
   infantry: weapon(32, 1, 1, ['land'], 'bullet'),
   specialist: weapon(40, 1, 1, ['land'], 'bullet'),
@@ -62,8 +73,17 @@ export function armament(unit: FormationType, strength = 100) {
       return rule ? [{ model, slot, ...rule }] : []
     })
 }
-export function attackEnvelope(unit: FormationType, strength = 100, target?: TargetDomain) {
-  const guns = armament(unit, strength).filter((g) => !target || g.targets.includes(target))
+export function attackEnvelope(
+  unit: FormationType,
+  strength = 100,
+  target?: TargetDomain,
+  ammunition?: Ammunition[],
+) {
+  const guns = armament(unit, strength).filter(
+    (g) =>
+      (!target || g.targets.includes(target)) &&
+      (!ammunition || ammunition.some((s) => s.slot === g.slot && s.active && s.remaining > 0)),
+  )
   return {
     range: Math.max(0, ...guns.map((g) => g.range)),
     minRange: guns.length ? Math.min(...guns.map((g) => g.minRange)) : 0,

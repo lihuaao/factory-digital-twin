@@ -29,7 +29,13 @@ export type Order = { at: number; points: Point2[]; heading?: number }
 export type Formation = FormationType & { id: string; team: Team; orders: Order[] }
 export type Position = { x: number; z: number; y: number; heading: number }
 export type Contact = { a: string; b: string }
-export type BoardEvent = { time: number; text: string; kind: 'contact' | 'end' | 'leave' | 'loss' }
+export type BoardEvent = {
+  time: number
+  text: string
+  kind: 'contact' | 'end' | 'leave' | 'loss' | 'fire' | 'hit' | 'ammo' | 'resupply'
+  source?: string
+  target?: string
+}
 export type Support = { logistics: boolean; command: boolean }
 export type Frame = {
   contacts: Contact[]

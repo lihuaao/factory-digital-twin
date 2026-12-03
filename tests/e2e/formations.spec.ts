@@ -146,7 +146,7 @@ test('模型总览集中展示全部装备与建筑，筛选放大后保留位�
     .poll(() => gallery.locator('.gallery-scroll').evaluate((el) => el.scrollTop))
     .toBe(before)
   await gallery.getByRole('button', { name: '基地建筑', exact: true }).click()
-  await expect(cards).toHaveCount(6)
+  await expect(cards).toHaveCount(9)
   await gallery.getByRole('searchbox', { name: '搜索模型' }).fill('精炼')
   await expect(cards).toHaveCount(1)
   await gallery.getByRole('button', { name: '放大查看精炼厂', exact: true }).click()

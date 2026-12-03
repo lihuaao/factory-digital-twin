@@ -2,27 +2,9 @@ import * as T from 'three'
 import { formationInfo, type Formation } from '../domain/battleBoard'
 import { buildMilitaryModel, modelMaterials } from './militaryModels'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { formationLayout } from '../domain/formationLayout'
+export { formationLayout } from '../domain/formationLayout'
 export const teamColor = { blue: '#67d8ed', red: '#ff897a' }
-export function formationLayout(unit: Formation) {
-  const info = formationInfo(unit)
-  const spacing =
-    unit.kind === 'fleet'
-      ? unit.profile === 'carrier'
-        ? 21
-        : 13
-      : unit.kind === 'wing'
-        ? 15
-        : unit.kind === 'walkers' && !unit.profile
-          ? 2.5
-          : info.members.every((m) => ['infantry', 'specialist', 'marine'].includes(m))
-            ? 2.5
-            : 6
-  return info.members.map((kind, i) => ({
-    kind,
-    x: i === 0 ? 0 : (i % 2 ? -1 : 1) * spacing,
-    z: i === 0 ? 0 : -Math.ceil(i / 2) * spacing * 1.4,
-  }))
-}
 export function buildFormation(unit: Formation) {
   const group = new T.Group(),
     materials = modelMaterials(unit.team)

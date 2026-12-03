@@ -3,13 +3,24 @@ import { fieldPoint, biomes, mapNames, type MapBounds } from './fieldMaps'
 import { mineOre, type Miner } from './oreEconomy'
 import type { Point2, Team } from './scenario'
 
-export type Facility = 'barracks' | 'factory' | 'refinery' | 'depot' | 'trench'
+export type Facility =
+  | 'barracks'
+  | 'factory'
+  | 'refinery'
+  | 'depot'
+  | 'trench'
+  | 'lumberMill'
+  | 'steelMill'
+  | 'chemicalPlant'
 export const facilityName = {
   barracks: '兵营',
   factory: '战车工厂',
   refinery: '精炼厂',
   depot: '矿区',
   trench: '战壕',
+  lumberMill: '伐木场',
+  steelMill: '炼钢厂',
+  chemicalPlant: '化工厂',
 }
 export type BaseSite = {
   kind: Facility | 'hq'
@@ -40,6 +51,8 @@ export const baseSites: BaseSite[] = [
   { kind: 'barracks', at: 0, id: 'red-camp', name: '红方兵营', team: 'red', p: [160, -62] },
   { kind: 'trench', at: 0, id: 'valley-trench', name: '河谷战壕', p: [26, 46] },
   { kind: 'trench', at: 0, id: 'ridge-trench', name: '山口战壕', p: [104, -40] },
+  { kind: 'lumberMill', at: 0, id: 'blue-lumber', name: '蓝方伐木场', p: [-35, 130], team: 'blue' },
+  { kind: 'lumberMill', at: 0, id: 'red-lumber', name: '红方伐木场', p: [188, -130], team: 'red' },
 ]
 export function startingSites(bounds: MapBounds): BaseSite[] {
   if (!bounds.map) return baseSites

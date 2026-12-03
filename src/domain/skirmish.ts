@@ -10,11 +10,15 @@ import {
   type MapBounds,
 } from './battleBoard'
 import { deploymentType, type Profile } from './formationCatalog'
-import { attackEnvelope, targetDomain } from './weaponRules'
+import { armament, attackEnvelope, targetDomain } from './weaponRules'
 import { rangedClock, targetDistance, type CombatTarget, type RangedFrame } from './rangedCombat'
-import { startingSites } from './baseMatch'
-import type { FieldFrame } from './fieldSimulation'
+import { startingSites, type BaseSite, type Occupancy } from './baseMatch'
+import { addFacility, type FieldFrame } from './fieldSimulation'
+import { economyTick, purchaseFacility } from './constructionEconomy'
+import { mineOre } from './oreEconomy'
+import { productionTick, type Line } from './fieldProduction'
 import type { Point2, Team } from './scenario'
+import { ammunitionSummary } from './combatStatus'
 
 export const skirmishDuration = 240
 export type TacticalCommand = {
@@ -67,11 +71,13 @@ export function createSkirmishPlayback(
   bounds = bayBounds,
   commands: TacticalCommand[] = [],
   seed = skirmishDemo(bounds),
+  construction: BaseSite[] = [],
 ) {
   const [cx] = battleCenter(bounds)
-  const sites = startingSites(bounds).map((s) =>
+  const initialSites = startingSites(bounds).map((s) =>
     s.kind === 'hq' ? { ...s, p: [cx + 75, s.team === 'blue' ? 192 : -192] as Point2 } : s,
   )
+  let sites = initialSites
   const hqs: CombatTarget[] = sites
     .filter((s) => s.kind === 'hq')
     .map((s) => ({
@@ -111,8 +117,92 @@ export function createSkirmishPlayback(
     const second = Math.min(skirmishDuration, Math.max(0, Math.floor(time)))
     while (frames.length <= second && !winner) {
       const t = frames.length
+      const previous = frames.at(-1)?.field
+      const supply = previous ? { ...previous.supply } : { blue: 0, red: 0 }
+      const economy = economyTick(previous?.economy, sites, supply, previous?.occupancy ?? {}, t)
+      for (const site of construction.filter((s) => s.at === t)) {
+        try {
+          if (!site.team || site.kind === 'hq') throw Error('无效的建设记录')
+          addFacility(
+            sites.filter((s) => !initialSites.some((b) => b.id === s.id)),
+            site.kind,
+            site.team,
+            site.p,
+            t,
+            bounds,
+            initialSites,
+          )
+          purchaseFacility(economy, site.kind, site.team, t)
+          sites = [...sites, site]
+        } catch (error) {
+          economy.activity.push({
+            time: t,
+            team: site.team ?? 'blue',
+            text: `${site.name}建设失败：${(error as Error).message}`,
+          })
+        }
+      }
       const board = combat(units, t, hqs)
       const alive = units.filter((u) => board.strength[u.id] && atTime(u, t, bounds))
+      const occupancy: Record<string, Occupancy> = Object.fromEntries(
+        sites.map((site) => {
+          const near = alive.filter(
+            (u) =>
+              u.kind !== 'wing' &&
+              u.kind !== 'fleet' &&
+              targetDistance(atTime(u, t, bounds)!, {
+                x: site.p[0],
+                z: site.p[1],
+                y: 0,
+                heading: 0,
+              }) <= 17,
+          )
+          const blue = near.some((u) => u.team === 'blue'),
+            red = near.some((u) => u.team === 'red')
+          return [site.id, blue && red ? 'contested' : blue ? 'blue' : red ? 'red' : 'neutral']
+        }),
+      )
+      const miners: FieldFrame['miners'] = {}
+      for (const site of sites.filter((s) => s.kind === 'refinery' && s.team)) {
+        const miner = mineOre(site, sites, occupancy, bounds, previous?.miners[site.id])
+        miners[site.id] = miner
+        supply[site.team!] += miner.delivered
+      }
+      const lines: Record<string, Line> = {}
+      const activity: string[] = []
+      for (const site of sites.filter((s) => s.kind === 'barracks' || s.kind === 'factory')) {
+        const prior = previous?.lines[site.id]
+        const line = productionTick(
+          site,
+          { supply, occupancy, miners, hp: { blue: 100, red: 100 }, winner: null },
+          alive.length,
+          [],
+          bounds,
+          prior,
+        )
+        lines[site.id] = line
+        if (line.produced === (prior?.produced ?? 0)) continue
+        const unit: Formation = {
+          id: `${site.team === 'blue' ? 'B' : 'R'}援-${site.id}-${line.produced}`,
+          team: site.team!,
+          ...deploymentType(site.kind === 'barracks' ? 'mountain' : 'armor'),
+          orders: [{ at: t, points: [site.p] }],
+        }
+        units.push(unit)
+        alive.push(unit)
+        board.strength[unit.id] = 100
+        board.ammunition[unit.id] = armament(unit).map((g) => ({
+          slot: g.slot,
+          model: g.model,
+          capacity: g.capacity,
+          remaining: g.capacity,
+          spent: 0,
+          resupplied: 0,
+          readyAt: 0,
+          active: true,
+        }))
+        activity.push(`${site.name}增援出队`)
+      }
       const present: CombatTarget[] = [
         ...alive.map((u) => ({
           id: u.id,
@@ -142,6 +232,11 @@ export function createSkirmishPlayback(
           continue
         }
         const guns = attackEnvelope(u, board.strength[u.id])
+        if (guns.range && ammunitionSummary(board.ammunition[u.id] ?? []).remaining === 0) {
+          route(u, t, [p.x, p.z])
+          tasks[u.id] = '弹药耗尽 · 等待补给'
+          continue
+        }
         if (!guns.range) {
           const ally = alive
             .filter(
@@ -159,7 +254,9 @@ export function createSkirmishPlayback(
         }
         const enemy = present
           .filter(
-            (e) => e.team !== u.team && attackEnvelope(u, board.strength[u.id], e.domain).range,
+            (e) =>
+              e.team !== u.team &&
+              attackEnvelope(u, board.strength[u.id], e.domain, board.ammunition[u.id]).range,
           )
           .sort(
             (a, b) => targetDistance(p, a.p) - targetDistance(p, b.p) || a.id.localeCompare(b.id),
@@ -170,7 +267,7 @@ export function createSkirmishPlayback(
           continue
         }
         const d = targetDistance(p, enemy.p),
-          envelope = attackEnvelope(u, board.strength[u.id], enemy.domain)
+          envelope = attackEnvelope(u, board.strength[u.id], enemy.domain, board.ammunition[u.id])
         const standOff = Math.max(envelope.minRange + 10, envelope.range * 0.88)
         if (d <= envelope.range * 0.96 && d >= envelope.minRange + 4) {
           route(u, t, [p.x, p.z])
@@ -200,12 +297,13 @@ export function createSkirmishPlayback(
           blue: Math.ceil(board.strength['blue-hq']! / 3),
           red: Math.ceil(board.strength['red-hq']! / 3),
         },
-        supply: { blue: 0, red: 0 },
-        occupancy: Object.fromEntries(sites.map((s) => [s.id, s.team ?? 'neutral'])),
-        miners: {},
-        lines: {},
+        supply,
+        economy,
+        occupancy,
+        miners,
+        lines,
         protectedUnits: new Set(),
-        activity: [],
+        activity,
         orders: { ...tasks },
         winner,
       }

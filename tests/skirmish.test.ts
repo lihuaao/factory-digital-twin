@@ -11,6 +11,8 @@ import { armament, attackEnvelope } from '../src/domain/weaponRules'
 import { rangedClock } from '../src/domain/rangedCombat'
 import { createSkirmishPlayback, skirmishDemo } from '../src/domain/skirmish'
 import { fieldBounds } from '../src/domain/fieldMaps'
+import { ammunitionSummary, damageStatus } from '../src/domain/combatStatus'
+import { memberPosition } from '../src/domain/formationLayout'
 const unit = (id: string, key: Deployment, x: number, z = 0): Formation => ({
   id,
   team: id.startsWith('B') ? 'blue' : 'red',
@@ -28,9 +30,10 @@ describe('装备射程与定向伤害', () => {
     expect(f.strength.R).toBeLessThan(100)
     expect(
       f.shots.every(
-        (s) => s.source === 'B' && Math.hypot(s.from.x - s.to.x, s.from.z - s.to.z) === 90,
+        (s) => s.source === 'B' && Math.hypot(s.from.x - s.to.x, s.from.z - s.to.z) > 70,
       ),
     ).toBe(true)
+    expect(f.shots[0]!.from).toEqual(memberPosition(units[0]!, atTime(units[0]!, 1)!, 0))
     expect(f.engagements).toEqual([
       expect.objectContaining({ source: 'B', target: 'R', range: 108 }),
     ])
@@ -83,9 +86,85 @@ describe('装备射程与定向伤害', () => {
   })
 })
 
+describe('模拟弹药与损伤记录', () => {
+  it('混编队耗尽坦克弹药后，按剩余步战车的70格射程交战', () => {
+    const armor = unit('B', 'armor', 20)
+    const ammo = rangedClock(bayBounds)([armor], 0).ammunition.B!
+    for (const stock of ammo) if (stock.model === 'tank') stock.remaining = 0
+    expect(attackEnvelope(armor, 100, 'land', ammo).range).toBe(70)
+    expect(attackEnvelope(armor, 100, 'air', ammo).range).toBe(0)
+    for (const stock of ammo) stock.remaining = 0
+    expect(attackEnvelope(armor, 100, 'land', ammo).range).toBe(0)
+  })
+  const target = {
+    id: 'target',
+    team: 'red' as const,
+    domain: 'land' as const,
+    p: { x: 40, z: 0, y: 1, heading: 0 },
+  }
+  it('射击逐份扣弹，耗尽停止；存活同域后勤补给后才能恢复，快照不被后续修改', () => {
+    const soldier = unit('B', 'mountain', 20)
+    const tick = rangedClock(bayBounds, { target: 10000 })
+    const initial = tick([soldier], 0, [target])
+    let frame = initial
+    for (let t = 1; t <= 37; t++) frame = tick([soldier], t, [target])
+    const empty = ammunitionSummary(frame.ammunition.B!)
+    expect(empty).toMatchObject({ remaining: 0, spent: 216, resupplied: 0 })
+    expect(frame.shots.filter((s) => s.time === 37)).toEqual([])
+    expect(frame.events.some((e) => e.kind === 'ammo' && e.text.includes('耗尽'))).toBe(true)
+    expect(ammunitionSummary(initial.ammunition.B!).remaining).toBe(216)
+    const truck = unit('B-truck', 'logistics', 25)
+    frame = tick([soldier, truck], 40, [target])
+    expect(ammunitionSummary(frame.ammunition.B!)).toMatchObject({
+      remaining: 48,
+      resupplied: 48,
+      spent: 216,
+    })
+    expect(frame.events.some((e) => e.kind === 'resupply' && e.source === 'B')).toBe(true)
+    const resumed = tick([soldier, truck], 41, [target])
+    expect(resumed.shots.filter((s) => s.time === 41)).toHaveLength(6)
+    expect(ammunitionSummary(frame.ammunition.B!).remaining).toBe(48)
+  })
+  it('失效后勤不会补弹，离线、阵营和通行域约束保持有效', () => {
+    for (const support of [
+      unit('R-support', 'logistics', 20),
+      unit('B-far', 'logistics', 150),
+      unit('B-air', 'airlift', 20),
+      unit('B-dead', 'logistics', 20),
+    ]) {
+      const soldier = unit('B', 'mountain', 20)
+      const tick = rangedClock(bayBounds, { target: 10000, 'B-dead': 0 })
+      tick([soldier, support], 0, [target])
+      tick([soldier, support], 1, [target])
+      const frame = tick([soldier, support], 10, [target])
+      expect(ammunitionSummary(frame.ammunition.B!).resupplied).toBe(0)
+    }
+  })
+  it('人物和装备分别记录损伤，退出位置固定、弹药失效，维修不复活减员', () => {
+    const blue = unit('B', 'armor', 20),
+      red = unit('R', 'mountain', 100)
+    const tick = rangedClock(bayBounds)
+    tick([blue, red], 0)
+    let frame = tick([blue, red], 1)
+    expect(damageStatus(red, frame.strength.R!).wounded).toBe(1)
+    for (let t = 2; t <= 7; t++) frame = tick([blue, red], t)
+    expect(frame.casualties.length).toBeGreaterThan(0)
+    expect(frame.casualties[0]).toMatchObject({ unit: 'R', model: 'specialist' })
+    expect(frame.ammunition.R!.filter((s) => !s.active).length).toBeGreaterThan(0)
+    expect(frame.hits.R!.total).toBe(100 - frame.strength.R!)
+    expect(damageStatus(blue, 60)).toMatchObject({ damaged: 1, destroyed: 1 })
+    const repair = rangedClock(bayBounds, { B: 24 })
+    const support = unit('B-support', 'logistics', 20)
+    for (let t = 0; t <= 20; t++) frame = repair([blue, support], t)
+    expect(frame.strength.B).toBe(25)
+    expect(frame.ammunition.B!.filter((s) => s.active)).toHaveLength(1)
+  })
+})
+
 describe('全军出击回放', () => {
-  it('所有现有地图可部署双方，路线守住海陆边界', () => {
-    for (const key of ['bay', 'hills', 'desert', 'rainforest', 'marsh', 'glacier', 'mixed']) {
+  it.each(['bay', 'hills', 'desert', 'rainforest', 'marsh', 'glacier', 'mixed'])(
+    '%s 可部署双方，路线守住海陆边界',
+    (key) => {
       const bounds = fieldBounds(key) ?? bayBounds,
         seed = skirmishDemo(bounds)
       expect(seed).toHaveLength(26)
@@ -98,8 +177,8 @@ describe('全军出击回放', () => {
             for (let i = 1; i < o.points.length; i++)
               expect(validSegment(u.kind, o.points[i - 1]!, o.points[i]!, bounds)).toBe(true)
       }
-    }
-  })
+    },
+  )
   it('坦克保持距离交火，双方进入不同射程，回看可重现且终局定格', () => {
     const sample = createSkirmishPlayback()
     const front = sample(25)
