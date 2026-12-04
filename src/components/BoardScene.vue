@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { objectDetails, type Inspection } from '../domain/objectDetails'
 import ObjectInspector from './ObjectInspector.vue'
+import WeatherPanel from './WeatherPanel.vue'
+import { sampleWeather } from '../domain/weather'
 import { createBoardView, type BoardView } from '../scene/boardView'
 import type { createCesiumBoardView } from '../scene/cesiumBoardView'
 import type { Point2 } from '../domain/scenario'
@@ -22,11 +24,22 @@ const overlayHost = ref<HTMLElement>()
 const engine = ref<'three' | 'cesium'>('three')
 const inspecting = ref<Inspection>()
 const current = computed(() => props.read())
+const seedParam = new URLSearchParams(location.search).get('weatherSeed')
+const weatherSeed =
+  seedParam !== null && /^\d{1,10}$/.test(seedParam)
+    ? Number(seedParam) >>> 0
+    : crypto.getRandomValues(new Uint32Array(1))[0]!
+const weatherAnimated = ref(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+const weather = computed(() =>
+  sampleWeather(weatherSeed, current.value.time, current.value.bounds.map),
+)
 const detail = computed(() =>
   inspecting.value ? objectDetails(inspecting.value, current.value) : undefined,
 )
 const readView = (): BoardView => ({
   ...props.read(),
+  weather: weather.value,
+  weatherAnimated: weatherAnimated.value,
   selectedSite: inspecting.value?.kind === 'site' ? inspecting.value.id : undefined,
 })
 function inspectUnit(id: string) {
@@ -166,6 +179,13 @@ defineExpose({
             <button @click="scene?.home()">返回演习区</button>
           </template>
         </div>
+        <WeatherPanel
+          :state="weather"
+          :time="current.time"
+          :animated="weatherAnimated"
+          :supported="engine === 'three'"
+          @update:animated="weatherAnimated = $event"
+        />
         <details v-if="current.base" class="scene-site-directory">
           <summary>建筑目录 · {{ current.base.sites.length }}</summary>
           <div aria-label="建筑列表">

@@ -25,7 +25,11 @@ import type { RangedFrame } from '../domain/rangedCombat'
 import { createDamageEffects } from './damageEffects'
 import { damageDescription, memberHealth } from '../domain/combatStatus'
 import { createConstructionTerrain } from '../domain/constructionTerrain'
+import { createWeatherEffects } from './weatherEffects'
+import { weatherLabels, type WeatherState } from '../domain/weather'
 export interface BoardView {
+  weather?: WeatherState
+  weatherAnimated?: boolean
   selectedSite?: string
   tasks?: Record<string, string>
   combat?: RangedFrame
@@ -165,6 +169,7 @@ export function createBoardView(
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.normalBias = 0.08
   scene.add(sun, sun.target)
+  const weatherEffects = createWeatherEffects(scene, sun)
   const coast = buildCoast(scene, terrain, surface)
   let baseLandmarks: ReturnType<typeof buildBaseSites> | undefined
   let displayedSites: FieldFrame['sites'] | undefined
@@ -839,6 +844,17 @@ export function createBoardView(
         ring.scale.setScalar(2)
       }
     } else ring.scale.setScalar(1)
+    if (s.weather) {
+      weatherEffects.update(
+        s.weather,
+        s.weatherAnimated ? s.time : 0,
+        orbit.target,
+        camera.position.distanceTo(orbit.target),
+      )
+      container.dataset.weather = weatherLabels(s.weather).join('+')
+      container.dataset.weatherTime = String(s.weatherAnimated ? s.time : 0)
+      container.dataset.wind = `${s.weather.windX},${s.weather.windZ}`
+    }
     renderer.render(scene, camera)
     if (benchmark && s.playing && measuredPlayback && lastRender)
       performance.measure('harbor-frame', { start: lastRender, end: now })
@@ -898,6 +914,7 @@ export function createBoardView(
       renderer.domElement.removeEventListener('pointercancel', pointerCancel)
       combatEffects.dispose()
       damageEffects.dispose()
+      weatherEffects.dispose()
       release(scene)
       mats.forEach((m) => m.dispose())
       coast.texture.dispose()

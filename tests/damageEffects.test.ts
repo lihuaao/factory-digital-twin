@@ -4,6 +4,40 @@ import { createDamageEffects } from '../src/scene/damageEffects'
 import { createSkirmishPlayback } from '../src/domain/skirmish'
 import { bayBounds } from '../src/domain/battleBoard'
 import type { BoardView } from '../src/scene/boardView'
+import { sampleWeather } from '../src/domain/weather'
+
+it('烟柱随同一天气风向偏移，切换风向不修改伤害快照', () => {
+  const frame = createSkirmishPlayback()(30)
+  const original = JSON.stringify(frame)
+  const scene = new T.Scene()
+  const effects = createDamageEffects(scene)
+  const state: BoardView = {
+    bounds: bayBounds,
+    formations: frame.units,
+    frame: frame.board,
+    combat: frame.board,
+    time: 30,
+    selected: 'B-01',
+    draft: [],
+    edit: 'view',
+    paths: false,
+    labels: true,
+    effects: true,
+  }
+  const weather = sampleWeather(1, 0)
+  effects.update({ ...state, weather: { ...weather, windX: 1, windZ: 0 } })
+  const smoke = scene.getObjectByName('damage-smoke') as T.InstancedMesh
+  expect(smoke.count).toBeGreaterThan(0)
+  const east = new T.Matrix4(),
+    west = new T.Matrix4()
+  smoke.getMatrixAt(1, east)
+  effects.update({ ...state, weather: { ...weather, windX: -1, windZ: 0 } })
+  smoke.getMatrixAt(1, west)
+  expect(east.elements[12]).toBeGreaterThan(west.elements[12]!)
+  expect(east.elements[13]).toBe(west.elements[13])
+  expect(JSON.stringify(frame)).toBe(original)
+  effects.dispose()
+})
 
 it('三维损伤来自规则快照：倒地人员与残骸分开，回看清除未来效果，卸载释放实例池', () => {
   const sample = createSkirmishPlayback(),

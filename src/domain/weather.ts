@@ -1,0 +1,103 @@
+import type { FieldMap } from './fieldMaps'
+
+// 教学视觉天气：固定种子 + 演习时间决定天气，回看可复现，不参与业务数值。
+export type WeatherState = {
+  cloud: number
+  rain: number
+  snow: number
+  hail: number
+  fog: number
+  wind: number
+  windX: number
+  windZ: number
+  sunny: boolean
+  nextChange: number
+}
+export const weatherPeriod = 45
+const transitionSeconds = 9
+const profiles = [
+  { cloud: 0.05, rain: 0, snow: 0, hail: 0, fog: 0, wind: 0.12 },
+  { cloud: 0.6, rain: 0, snow: 0, hail: 0, fog: 0.1, wind: 0.35 },
+  { cloud: 0.85, rain: 0.45, snow: 0, hail: 0, fog: 0.35, wind: 0.35 },
+  { cloud: 1, rain: 1, snow: 0, hail: 0, fog: 0.8, wind: 1 },
+  { cloud: 1, rain: 0.7, snow: 0, hail: 0.9, fog: 0.25, wind: 0.8 },
+  { cloud: 0.75, rain: 0, snow: 0.7, hail: 0, fog: 0.35, wind: 0.25 },
+  { cloud: 0.95, rain: 0, snow: 1, hail: 0, fog: 0.7, wind: 0.9 },
+  { cloud: 0.65, rain: 0, snow: 0, hail: 0, fog: 1, wind: 0.1 },
+  { cloud: 0.4, rain: 0, snow: 0, hail: 0, fog: 0.1, wind: 0.95 },
+] as const
+function random(seed: number, index: number) {
+  let value = (seed + Math.imul(index + 1, 0x9e3779b9)) | 0
+  value = Math.imul(value ^ (value >>> 16), 0x21f0aaad)
+  value = Math.imul(value ^ (value >>> 15), 0x735a2d97)
+  return ((value ^ (value >>> 15)) >>> 0) / 4294967296
+}
+function target(seed: number, index: number, map?: FieldMap) {
+  // 地貌仅调整抽样权重，不表示真实气候或气象预测。
+  const candidates =
+    map === 'glacier'
+      ? [0, 1, 5, 5, 6, 6, 7, 8]
+      : map === 'desert'
+        ? [0, 0, 0, 1, 2, 4, 8, 8]
+        : map === 'rainforest' || map === 'marsh'
+          ? [1, 2, 2, 3, 3, 4, 7, 8]
+          : [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+  const profile = profiles[candidates[Math.floor(random(seed, index * 2) * candidates.length)]!]!
+  const direction = random(seed, index * 2 + 1) * Math.PI * 2
+  return {
+    ...profile,
+    windX: Math.sin(direction) * profile.wind,
+    windZ: Math.cos(direction) * profile.wind,
+  }
+}
+export function sampleWeather(seed: number, time: number, map?: FieldMap): WeatherState {
+  const safeTime = Number.isFinite(time) ? Math.max(0, time) : 0
+  const index = Math.floor(safeTime / weatherPeriod)
+  const to = target(seed, index, map)
+  const from = target(seed, Math.max(0, index - 1), map)
+  const phase = Math.min(1, (safeTime % weatherPeriod) / transitionSeconds)
+  const t = phase * phase * (3 - 2 * phase)
+  const mix = (a: number, b: number) => a + (b - a) * t
+  const switchedPrecipitation = from.snow > 0 !== to.snow > 0
+  // 雨/冰雹与雪换相时先淡出再淡入，避免两类互斥降水交叉显示。
+  const precipitation = (key: 'rain' | 'snow' | 'hail') =>
+    switchedPrecipitation
+      ? t < 0.5
+        ? from[key] * (1 - t * 2)
+        : to[key] * (t * 2 - 1)
+      : mix(from[key], to[key])
+  const cloud = mix(from.cloud, to.cloud)
+  const rain = precipitation('rain'),
+    snow = precipitation('snow'),
+    hail = precipitation('hail')
+  const fog = mix(from.fog, to.fog)
+  return {
+    cloud,
+    rain,
+    snow,
+    hail,
+    fog,
+    wind: mix(from.wind, to.wind),
+    windX: mix(from.windX, to.windX),
+    windZ: mix(from.windZ, to.windZ),
+    sunny: cloud < 0.25 && fog < 0.15 && rain === 0 && snow === 0 && hail === 0,
+    nextChange: (index + 1) * weatherPeriod,
+  }
+}
+export function weatherLabels(state: WeatherState) {
+  const labels: string[] = []
+  if (state.sunny) labels.push('晴天')
+  if (state.wind >= 0.7) labels.push('狂风')
+  else if (state.wind >= 0.3) labels.push('有风')
+  if (state.rain > 0.05) labels.push(state.rain >= 0.75 ? '暴雨' : '雨')
+  if (state.snow > 0.05) labels.push(state.snow >= 0.85 ? '大雪' : '雪')
+  if (state.hail > 0.05) labels.push('冰雹')
+  if (state.fog >= 0.6) labels.push('大雾')
+  else if (state.fog >= 0.2) labels.push('薄雾')
+  if (!labels.length) labels.push('多云')
+  return labels
+}
+export function windDirection(state: WeatherState) {
+  const angle = ((Math.atan2(state.windX, -state.windZ) * 180) / Math.PI + 360) % 360
+  return ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round(angle / 45) % 8]!
+}

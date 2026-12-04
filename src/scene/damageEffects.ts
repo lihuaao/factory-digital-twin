@@ -61,6 +61,8 @@ export function createDamageEffects(
   )
   const pools = [wrecks, fallen, scars, smoke, fire]
   const pose = new T.Object3D()
+  let windX = 0.24,
+    windZ = 0
   function add(
     mesh: T.InstancedMesh,
     x: number,
@@ -92,7 +94,15 @@ export function createDamageEffects(
     for (let i = 0; i < 4; i++) {
       const f = (time * 0.32 + i / 4 + seed * 0.13) % 1
       const r = (0.8 + f * 2.8) * size
-      add(smoke, x + f * 2.4, y + f * 10 * size, z + Math.sin(i * 2 + seed) * f, r, r * 1.3, r)
+      add(
+        smoke,
+        x + windX * f * 12 * size,
+        y + f * 10 * size,
+        z + windZ * f * 12 * size + Math.sin(i * 2 + seed) * f,
+        r,
+        r * 1.3,
+        r,
+      )
     }
     if (burning)
       for (let i = 0; i < 2; i++) {
@@ -105,13 +115,16 @@ export function createDamageEffects(
           size * 0.7,
           size * (1 + f),
           size * 0.7,
+          windZ * 0.45,
           0,
-          time + i,
+          -windX * 0.45,
         )
       }
   }
   return {
     update(s: BoardView) {
+      windX = s.weather?.windX ?? 0.24
+      windZ = s.weather?.windZ ?? 0
       const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat && s.effects
       for (const mesh of pools) mesh.count = 0
