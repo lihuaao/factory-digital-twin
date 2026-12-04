@@ -55,11 +55,12 @@ void main() {
   if (vData.z < 0.5) {
     float y = vUv.y;
     float curl = (noise(vec3(y * 3.0 - clock, seed, clock * 0.35)) - 0.5) * 0.42 * y;
-    float turbulence = fbm(vec3(p.x * 3.5 + seed, y * 5.0 - clock * 3.4, seed + clock * 0.3));
-    float width = mix(0.8, 0.04, pow(y, 0.75)) + (turbulence - 0.5) * 0.36;
+    float turbulence = fbm(vec3(p.x * 4.5 + seed, y * 6.0 - clock * 3.4, seed + clock * 0.3));
+    curl += (turbulence - 0.5) * y * 0.5;
+    float width = mix(0.8, 0.04, pow(y, 0.75)) + (turbulence - 0.5) * 0.52;
     float outline = 1.0 - smoothstep(width - 0.22, width + 0.05, abs(p.x + curl));
     float tip = 1.0 - smoothstep(0.64, 1.0, y + (1.0 - turbulence) * 0.2);
-    float tongues = smoothstep(0.24, 0.56, turbulence + (1.0 - y) * 0.3);
+    float tongues = smoothstep(0.25, 0.6, turbulence + (1.0 - y) * 0.3);
     alpha = outline * tip * tongues * smoothstep(0.0, 0.12, y);
     color = fireColor(clamp((1.0 - y) * 0.78 + turbulence * 0.45, 0.0, 1.0));
   } else if (vData.z < 1.5) {

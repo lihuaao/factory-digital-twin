@@ -25,7 +25,7 @@ test.beforeAll(async () => {
     .map((output) => output.code)
     .join('\n')
 })
-test('爆炸材质实际编译、膨胀和消退，支持回看', async ({ page }) => {
+test('爆炸与车辆火焰材质实际编译、消退、随风变化并支持回看', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
@@ -53,6 +53,15 @@ test('爆炸材质实际编译、膨胀和消退，支持回看', async ({ page 
   await canvas.screenshot({ path: 'test-results/explosion-dissipating.png' })
   await page.evaluate(() => window.effectReview.render(0))
   await expect(canvas).toHaveAttribute('data-particles', '0')
+  await page.evaluate(() => window.effectReview.render(3, true))
+  await expect(canvas).toHaveAttribute('data-flames', '10')
+  await canvas.screenshot({ path: 'test-results/vehicle-burning.png' })
+  const burning = await canvas.screenshot()
+  await page.evaluate(() => window.effectReview.render(3, true, -0.85))
+  expect((await canvas.screenshot()).equals(burning)).toBe(false)
+  await canvas.screenshot({ path: 'test-results/vehicle-burning-wind.png' })
+  await page.evaluate(() => window.effectReview.render(15, true))
+  await expect(canvas).toHaveAttribute('data-flames', '0')
   await page.evaluate(() => window.effectReview.dispose())
   await expect(canvas).toHaveCount(0)
   expect(errors).toEqual([])

@@ -4,6 +4,7 @@ import { formationInfo } from '../domain/formationCatalog'
 import { isPersonnel, memberHealth } from '../domain/combatStatus'
 import { memberPosition } from '../domain/formationLayout'
 import type { BoardView } from './boardView'
+import { createFireParticles } from './fireParticles'
 
 // 所有位置、损伤和退出时间均来自可回放状态；固定实例池控制总览绘制成本。
 export function createDamageEffects(
@@ -48,18 +49,8 @@ export function createDamageEffects(
     }),
     1024,
   )
-  const fire = make(
-    'damage-fire',
-    new T.ConeGeometry(1, 2, 5),
-    new T.MeshBasicMaterial({
-      color: '#ff9d38',
-      transparent: true,
-      opacity: 0.8,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  )
-  const pools = [wrecks, fallen, scars, smoke, fire]
+  const fire = createFireParticles(root, 'damage-fire', 1024)
+  const pools = [wrecks, fallen, scars, smoke]
   const pose = new T.Object3D()
   let windX = 0.24,
     windZ = 0
@@ -90,6 +81,7 @@ export function createDamageEffects(
     seed: number,
     burning: boolean,
     size = 1,
+    heading = 0,
   ) {
     for (let i = 0; i < 4; i++) {
       const f = (time * 0.32 + i / 4 + seed * 0.13) % 1
@@ -104,31 +96,53 @@ export function createDamageEffects(
         r,
       )
     }
-    if (burning)
-      for (let i = 0; i < 2; i++) {
-        const f = 0.65 + 0.35 * Math.sin(time * 11 + seed + i * 2)
-        add(
-          fire,
-          x + (i - 0.5) * size,
-          y + f * 1.6,
-          z,
-          size * 0.7,
-          size * (1 + f),
-          size * 0.7,
-          windZ * 0.45,
+    if (burning) {
+      // 车体多个燃烧点独立闪动，火焰贴着车身起燃，不再用尖锥体代替。
+      for (let i = 0; i < 7; i++) {
+        const flicker = 0.5 + 0.5 * Math.sin(time * (6.5 + i * 0.23) + seed + i * 2)
+        const dx = ((i % 3) - 1) * size * 0.85
+        const dz = (Math.floor(i / 3) - 0.8) * size * 1.15
+        const height = size * (2.8 + flicker * 1.6)
+        fire.add(
+          x + dx * Math.cos(heading) + dz * Math.sin(heading),
+          y - size * 0.65 + height * 0.5,
+          z - dx * Math.sin(heading) + dz * Math.cos(heading),
+          size * (1.6 + flicker * 0.45),
+          height,
           0,
-          -windX * 0.45,
+          seed * 3.7 + i * 13.3,
+          0,
+          0.9,
         )
       }
+      for (let i = 0; i < 3; i++) {
+        const age = (time * 0.8 + i / 3 + seed * 0.17) % 1
+        fire.add(
+          x + windX * age * 8 * size + Math.sin(seed + i * 4) * size,
+          y + age * 7 * size,
+          z + windZ * age * 8 * size + Math.cos(seed + i * 4) * size,
+          size * 0.12,
+          size * 0.3,
+          age,
+          seed + i,
+          2,
+          0.8,
+        )
+      }
+    }
   }
   return {
     update(s: BoardView) {
       windX = s.weather?.windX ?? 0.24
       windZ = s.weather?.windZ ?? 0
+      fire.begin(s.time, windX, windZ)
       const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat && s.effects
       for (const mesh of pools) mesh.count = 0
-      if (!root.visible || !s.combat) return
+      if (!root.visible || !s.combat) {
+        fire.end()
+        return
+      }
       for (const unit of s.formations) {
         const strength = s.frame.strength[unit.id] ?? 0
         if (!strength || strength === 100) continue
@@ -145,7 +159,7 @@ export function createDamageEffects(
                 ? 1
                 : Math.max(0, heightAt(q.x, q.z)) + 1
           add(scars, q.x, y + 1.4, q.z - 0.5, 1.4, 0.18, 1.8, 0.2, q.heading)
-          plume(q.x, y + 2, q.z, s.time, slot, hp < 35, hp < 35 ? 1 : 0.6)
+          plume(q.x, y + 2, q.z, s.time, slot, hp < 35, hp < 35 ? 1 : 0.6, q.heading)
         })
       }
       for (const casualty of s.combat.casualties) {
@@ -191,12 +205,14 @@ export function createDamageEffects(
           0.2,
           heading,
         )
-        if (age < 45) plume(x, y + size, z, s.time, casualty.slot, age < 12, size)
+        if (age < 45) plume(x, y + size, z, s.time, casualty.slot, age < 12, size, heading)
       }
       for (const mesh of pools) mesh.instanceMatrix.needsUpdate = true
+      fire.end()
     },
     dispose() {
       scene.remove(root)
+      fire.dispose()
       for (const mesh of pools) {
         mesh.geometry.dispose()
         ;(mesh.material as T.Material).dispose()

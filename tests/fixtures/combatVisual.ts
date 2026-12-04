@@ -4,6 +4,8 @@ import { createSkirmishPlayback } from '../../src/domain/skirmish'
 import { bayBounds, elevation } from '../../src/domain/battleBoard'
 import { buildMilitaryModel, modelMaterials } from '../../src/scene/militaryModels'
 import type { BoardView } from '../../src/scene/boardView'
+import { createDamageEffects } from '../../src/scene/damageEffects'
+import { sampleWeather } from '../../src/domain/weather'
 
 // 使用真实模块及固定记录，供浏览器截图审查；不进入应用构建或用户流程。
 export function mountReview() {
@@ -33,6 +35,7 @@ export function mountReview() {
   tank.position.z = -3
   scene.add(tank)
   const effect = createCombatEffects(scene, () => 0)
+  const damage = createDamageEffects(scene, () => 0)
   const frame = createSkirmishPlayback()(0)
   const position = { x: 0, y: elevation(0, 0, bayBounds), z: 0, heading: 0 }
   frame.board.shots = [
@@ -63,14 +66,41 @@ export function mountReview() {
     ranges: false,
   }
   return {
-    render(time: number) {
-      effect.update({ ...state, time })
+    render(time: number, burning = false, windX = 0.85) {
+      effect.update({ ...state, time, effects: !burning })
+      const combat = {
+        ...frame.board,
+        casualties: burning
+          ? [
+              {
+                id: 'burning-tank',
+                unit: 'R-01',
+                slot: 0,
+                model: 'tank' as const,
+                time: 0,
+                p: { ...position, z: -3 },
+              },
+            ]
+          : [],
+      }
+      damage.update({
+        ...state,
+        time,
+        formations: [],
+        combat,
+        effects: burning,
+        weather: { ...sampleWeather(1, 0), windX, windZ: 0.25 },
+      })
+      tank.visible = !burning
       renderer.render(scene, camera)
       const fire = scene.getObjectByName('impact-fireballs') as T.Mesh<T.InstancedBufferGeometry>
       renderer.domElement.dataset.particles = String(fire.geometry.instanceCount)
+      const flame = scene.getObjectByName('damage-fire') as T.Mesh<T.InstancedBufferGeometry>
+      renderer.domElement.dataset.flames = String(flame.geometry.instanceCount)
     },
     dispose() {
       effect.dispose()
+      damage.dispose()
       tank.traverse((o) => {
         if (o instanceof T.Mesh) o.geometry.dispose()
       })
