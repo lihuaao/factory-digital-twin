@@ -14,7 +14,7 @@ describe('可复现随机组合天气', () => {
     const seen = new Set<string>()
     let storm = false
     for (let seed = 0; seed < 120; seed++)
-      for (let time = 0; time < 100; time += 1) {
+      for (let time = 0; time < weatherPeriod * 4; time += 13) {
         const weather = sampleWeather(seed, time)
         weatherLabels(weather).forEach((label) => seen.add(label))
         expect(weather.snow > 0 && (weather.rain > 0 || weather.hail > 0)).toBe(false)
@@ -30,8 +30,9 @@ describe('可复现随机组合天气', () => {
       expect(seen.has(label)).toBe(true)
   })
   it('交替边界连续，地貌候选保持教学约束', () => {
-    const before = sampleWeather(24, weatherPeriod - 0.0001)
-    const after = sampleWeather(24, weatherPeriod)
+    const boundary = sampleWeather(24, 0).nextChange
+    const before = sampleWeather(24, boundary - 0.0001)
+    const after = sampleWeather(24, boundary)
     for (const key of ['rain', 'snow', 'hail', 'wind', 'fog', 'cloud', 'windX', 'windZ'] as const)
       expect(after[key]).toBeCloseTo(before[key], 4)
     for (const map of ['glacier', 'desert', 'rainforest', 'marsh'] as FieldMap[]) {
@@ -39,6 +40,32 @@ describe('可复现随机组合天气', () => {
         const weather = sampleWeather(seed, 20, map)
         if (map === 'glacier') expect(weather.rain + weather.hail).toBe(0)
         else expect(weather.snow).toBe(0)
+      }
+    }
+  })
+  it('天气保持数分钟，过渡历时至少一分钟，所有强度与风向平滑变化', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const initial = sampleWeather(seed, 0)
+      expect(initial.nextChange).toBeGreaterThanOrEqual(240)
+      expect(initial.nextChange).toBeLessThanOrEqual(420)
+      expect(sampleWeather(seed, 180).phase).toBe('持续')
+      const boundary = initial.nextChange
+      expect(sampleWeather(seed, boundary).phaseEnd - boundary).toBeGreaterThanOrEqual(60)
+      for (let time = boundary - 1; time < boundary + 102; time++) {
+        const a = sampleWeather(seed, time),
+          b = sampleWeather(seed, time + 0.1)
+        for (const key of [
+          'rain',
+          'snow',
+          'hail',
+          'fog',
+          'cloud',
+          'wind',
+          'windX',
+          'windZ',
+        ] as const)
+          expect(Math.abs(a[key] - b[key])).toBeLessThan(0.012)
+        expect(Math.hypot(b.windX, b.windZ)).toBeCloseTo(b.wind, 8)
       }
     }
   })

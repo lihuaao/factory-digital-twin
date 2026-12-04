@@ -9,6 +9,10 @@ const props = defineProps<{
 }>()
 defineEmits<{ 'update:animated': [value: boolean] }>()
 const labels = computed(() => weatherLabels(props.state))
+const remaining = computed(() => {
+  const seconds = Math.max(0, Math.ceil(props.state.phaseEnd - props.time))
+  return seconds >= 60 ? `约 ${Math.ceil(seconds / 60)} 分钟` : '不足 1 分钟'
+})
 </script>
 <template>
   <section class="weather-panel" aria-label="自动模拟天气">
@@ -29,8 +33,7 @@ const labels = computed(() => weatherLabels(props.state))
         >
       </div>
       <small
-        >{{ Math.max(0, Math.ceil(state.nextChange - time)) }} 秒后进入下一轮变化 ·
-        随演习暂停与回看</small
+        >{{ state.phase }}阶段 · {{ remaining }} · 演习时间<br />缓慢演变，随演习暂停与回看</small
       >
     </template>
     <p v-else>天气效果在程序沙盘显示</p>

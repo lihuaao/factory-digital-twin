@@ -12,9 +12,11 @@ export type WeatherState = {
   windZ: number
   sunny: boolean
   nextChange: number
+  phase: '持续' | '酝酿' | '增强' | '减弱'
+  phaseEnd: number
 }
-export const weatherPeriod = 45
-const transitionSeconds = 9
+// 每段天气至少持续四分钟，其中 60–100 秒缓慢过渡；时长由种子决定。
+export const weatherPeriod = 240
 const profiles = [
   { cloud: 0.05, rain: 0, snow: 0, hail: 0, fog: 0, wind: 0.12 },
   { cloud: 0.6, rain: 0, snow: 0, hail: 0, fog: 0.1, wind: 0.35 },
@@ -52,12 +54,22 @@ function target(seed: number, index: number, map?: FieldMap) {
 }
 export function sampleWeather(seed: number, time: number, map?: FieldMap): WeatherState {
   const safeTime = Number.isFinite(time) ? Math.max(0, time) : 0
-  const index = Math.floor(safeTime / weatherPeriod)
+  let index = 0,
+    start = 0
+  const duration = (i: number) => weatherPeriod + Math.floor(random(seed, 10000 + i) * 181)
+  // 按时间定位，不依赖逐帧推进；跳转、暂停和回看获得相同阶段。
+  while (start + duration(index) <= safeTime) start += duration(index++)
+  const nextChange = start + duration(index)
+  const transitionSeconds = 60 + Math.floor(random(seed, 20000 + index) * 41)
   const to = target(seed, index, map)
   const from = target(seed, Math.max(0, index - 1), map)
-  const phase = Math.min(1, (safeTime % weatherPeriod) / transitionSeconds)
-  const t = phase * phase * (3 - 2 * phase)
-  const mix = (a: number, b: number) => a + (b - a) * t
+  const progress = index === 0 ? 1 : Math.min(1, (safeTime - start) / transitionSeconds)
+  const smooth = (x: number) => {
+    const t = Math.max(0, Math.min(1, x))
+    return t * t * (3 - 2 * t)
+  }
+  const t = smooth(progress)
+  const mix = (a: number, b: number, weight = t) => a + (b - a) * weight
   const switchedPrecipitation = from.snow > 0 !== to.snow > 0
   // 雨/冰雹与雪换相时先淡出再淡入，避免两类互斥降水交叉显示。
   const precipitation = (key: 'rain' | 'snow' | 'hail') =>
@@ -65,23 +77,42 @@ export function sampleWeather(seed: number, time: number, map?: FieldMap): Weath
       ? t < 0.5
         ? from[key] * (1 - t * 2)
         : to[key] * (t * 2 - 1)
-      : mix(from[key], to[key])
-  const cloud = mix(from.cloud, to.cloud)
+      : mix(
+          from[key],
+          to[key],
+          smooth(to[key] > from[key] ? (progress - 0.2) / 0.8 : progress / 0.8),
+        )
+  // 增强时云层先到、降水后到，减弱时降水先停、云层后散。
+  const cloud = mix(
+    from.cloud,
+    to.cloud,
+    smooth(to.cloud > from.cloud ? progress / 0.7 : (progress - 0.3) / 0.7),
+  )
   const rain = precipitation('rain'),
     snow = precipitation('snow'),
     hail = precipitation('hail')
   const fog = mix(from.fog, to.fog)
+  const wind = mix(from.wind, to.wind)
+  const fromAngle = Math.atan2(from.windX, from.windZ),
+    toAngle = Math.atan2(to.windX, to.windZ)
+  const turn = Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle))
+  const direction = fromAngle + turn * t + Math.sin(safeTime / 90 + seed) * 0.07
+  const energy = (w: typeof from) => w.cloud + w.rain + w.snow + w.hail + w.wind + w.fog
+  const strengthening = switchedPrecipitation ? t >= 0.5 : energy(to) >= energy(from)
+  const phase = progress >= 1 ? '持续' : strengthening ? (progress < 0.2 ? '酝酿' : '增强') : '减弱'
   return {
     cloud,
     rain,
     snow,
     hail,
     fog,
-    wind: mix(from.wind, to.wind),
-    windX: mix(from.windX, to.windX),
-    windZ: mix(from.windZ, to.windZ),
+    wind,
+    windX: Math.sin(direction) * wind,
+    windZ: Math.cos(direction) * wind,
     sunny: cloud < 0.25 && fog < 0.15 && rain === 0 && snow === 0 && hail === 0,
-    nextChange: (index + 1) * weatherPeriod,
+    nextChange,
+    phase,
+    phaseEnd: progress >= 1 ? nextChange : start + transitionSeconds,
   }
 }
 export function weatherLabels(state: WeatherState) {
