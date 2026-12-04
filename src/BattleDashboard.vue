@@ -247,6 +247,7 @@ function cancel() {
 function select(id: string) {
   if (edit.value !== 'view') cancel()
   selected.value = id
+  scene.value?.inspectUnit(id)
   hint.value = ''
 }
 function changeTeam(side: Team) {
@@ -650,7 +651,7 @@ onBeforeUnmount(() => {
               :key="d.id"
               class="base-row"
             >
-              <button @click="scene?.locate(d.p)">{{ d.name }}</button><span>{{
+              <button @click="scene?.locateSite(d.id)">{{ d.name }}</button><span>{{
                 baseFrame.economy.production[d.id] ??
                 baseFrame.lines[d.id]?.status ??
                 occupancyName[baseFrame.occupancy[d.id]!]
@@ -669,7 +670,7 @@ onBeforeUnmount(() => {
             @build="startFacility"
             @move="startFacilityMove"
             @cancel-move="cancel"
-            @locate="scene?.locate($event.p)"
+            @locate="scene?.locateSite($event.id)"
           />
           <details class="field-facilities" open>
             <summary>采矿与生产 · {{ occupancyName[team] }}</summary>
@@ -854,6 +855,7 @@ onBeforeUnmount(() => {
             <g
               v-for="site in baseFrame.sites"
               :data-site="site.id"
+              @click="edit === 'view' && (scene?.inspectSite(site.id), $event.stopPropagation())"
               :key="site.id"
               :transform="`translate(${site.p.join(' ')}) scale(${symbolScale})`"
               :fill="

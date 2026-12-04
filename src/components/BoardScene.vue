@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { objectDetails, type Inspection } from '../domain/objectDetails'
+import ObjectInspector from './ObjectInspector.vue'
 import { createBoardView, type BoardView } from '../scene/boardView'
 import type { createCesiumBoardView } from '../scene/cesiumBoardView'
 import type { Point2 } from '../domain/scenario'
@@ -16,7 +18,37 @@ type MapScene = ReturnType<typeof createBoardView> | GlobeScene
 let scene: MapScene | undefined
 let generation = 0
 const host = ref<HTMLElement>()
+const overlayHost = ref<HTMLElement>()
 const engine = ref<'three' | 'cesium'>('three')
+const inspecting = ref<Inspection>()
+const current = computed(() => props.read())
+const detail = computed(() =>
+  inspecting.value ? objectDetails(inspecting.value, current.value) : undefined,
+)
+const readView = (): BoardView => ({
+  ...props.read(),
+  selectedSite: inspecting.value?.kind === 'site' ? inspecting.value.id : undefined,
+})
+function inspectUnit(id: string) {
+  inspecting.value = { kind: 'unit', id }
+}
+function inspectSite(id: string) {
+  inspecting.value = { kind: 'site', id }
+}
+function locateSite(id: string) {
+  inspectSite(id)
+  const site = current.value.base?.sites.find((s) => s.id === id)
+  if (site) scene?.locate(site.p)
+}
+watch(detail, (value) => {
+  if (!value) inspecting.value = undefined
+})
+watch(
+  () => current.value.edit,
+  (edit) => {
+    if (edit !== 'view') inspecting.value = undefined
+  },
+)
 const ready = ref(false),
   loading = ref(false),
   failure = ref(false)
@@ -45,7 +77,10 @@ async function switchEngine(next: 'three' | 'cesium') {
   host.value!.replaceChildren(mount)
   try {
     const onPoint = (p: Point2) => emit('point', p)
-    const onSelect = (id: string) => emit('select', id)
+    const onSelect = (id: string) => {
+      inspectUnit(id)
+      emit('select', id)
+    }
     const onContext = (p: Point2, e: MouseEvent) => emit('mapContext', p, e)
     let created: MapScene
     if (next === 'cesium') {
@@ -53,7 +88,7 @@ async function switchEngine(next: 'three' | 'cesium') {
       if (generation !== current) return
       created = await createCesiumBoardView(
         mount,
-        props.read,
+        readView,
         onPoint,
         onSelect,
         onContext,
@@ -69,8 +104,9 @@ async function switchEngine(next: 'three' | 'cesium') {
             scene = undefined
           })
         },
+        inspectSite,
       )
-    } else created = createBoardView(mount, props.read, onPoint, onSelect, onContext)
+    } else created = createBoardView(mount, readView, onPoint, onSelect, onContext, inspectSite)
     if (generation !== current) {
       created.dispose()
       return
@@ -93,6 +129,7 @@ const retry = () => {
   if (scene && 'retrySources' in scene) scene.retrySources()
 }
 onMounted(() => {
+  overlayHost.value = host.value?.closest<HTMLElement>('.board') ?? undefined
   void switchEngine('three')
 })
 onBeforeUnmount(() => {
@@ -100,6 +137,9 @@ onBeforeUnmount(() => {
   scene?.dispose()
 })
 defineExpose({
+  inspectUnit,
+  inspectSite,
+  locateSite,
   ready,
   home: (top = false) => scene?.home(top),
   locate: (p: Point2) => scene?.locate(p),
@@ -112,53 +152,102 @@ defineExpose({
 <template>
   <div class="board-world" :data-ready="ready" :data-engine="engine">
     <div ref="host" class="map-render-host" />
-    <section class="map-layer-panel" aria-label="地图底图">
-      <div class="map-layer-actions">
-        <button :aria-pressed="engine === 'three'" @click="switchEngine('three')">程序沙盘</button>
-        <button :aria-pressed="engine === 'cesium'" @click="switchEngine('cesium')">
-          全球影像
-        </button>
-        <template v-if="engine === 'cesium' && ready">
-          <button @click="globe">全球总览</button>
-          <button @click="scene?.home()">返回演习区</button>
-        </template>
-      </div>
-      <p v-if="loading" role="status">
-        正在加载{{ engine === 'cesium' ? '全球地图' : '程序沙盘' }}…
-      </p>
-      <p v-if="failure" role="alert">三维地图启动失败，可重试或切换底图；仍可使用右侧区域图。</p>
-      <template v-if="engine === 'cesium' && ready">
-        <p
-          class="map-source-state"
-          :data-imagery="status.imagery"
-          :data-terrain="status.terrain"
-          :data-pending-tiles="status.pendingTiles ?? 0"
-          aria-live="polite"
-        >
-          {{ imageryText[status.imagery] }} · {{ terrainText[status.terrain] }}
-          <button
-            v-if="
-              status.imagery === 'fallback' ||
-              status.terrain === 'fallback' ||
-              status.imageryDetail ||
-              status.terrainDetail
-            "
-            @click="retry"
-          >
-            重试连接
+    <Teleport v-if="overlayHost" :to="overlayHost">
+      <section class="map-layer-panel" aria-label="地图底图">
+        <div class="map-layer-actions">
+          <button :aria-pressed="engine === 'three'" @click="switchEngine('three')">
+            程序沙盘
           </button>
+          <button :aria-pressed="engine === 'cesium'" @click="switchEngine('cesium')">
+            全球影像
+          </button>
+          <template v-if="engine === 'cesium' && ready">
+            <button @click="globe">全球总览</button>
+            <button @click="scene?.home()">返回演习区</button>
+          </template>
+        </div>
+        <details v-if="current.base" class="scene-site-directory">
+          <summary>建筑目录 · {{ current.base.sites.length }}</summary>
+          <div aria-label="建筑列表">
+            <button
+              v-for="site in current.base.sites"
+              :key="site.id"
+              :aria-label="`查看${site.name}详情`"
+              :aria-pressed="inspecting?.kind === 'site' && inspecting.id === site.id"
+              @click="inspectSite(site.id)"
+            >
+              {{ site.name }}
+            </button>
+          </div>
+        </details>
+        <p v-if="loading" role="status">
+          正在加载{{ engine === 'cesium' ? '全球地图' : '程序沙盘' }}…
         </p>
-        <p v-if="status.imageryDetail || status.terrainDetail" class="map-source-detail">
-          {{ status.imageryDetail }} {{ status.terrainDetail }}
-        </p>
-        <p v-if="status.pendingTiles" class="map-demo-note">地表细节加载中，请稍候…</p>
-        <p class="map-demo-note">演示定位 · 编队与边界为虚构叠加，通行规则沿用程序沙盘</p>
-      </template>
-    </section>
+        <p v-if="failure" role="alert">三维地图启动失败，可重试或切换底图；仍可使用右侧区域图。</p>
+        <template v-if="engine === 'cesium' && ready">
+          <p
+            class="map-source-state"
+            :data-imagery="status.imagery"
+            :data-terrain="status.terrain"
+            :data-pending-tiles="status.pendingTiles ?? 0"
+            aria-live="polite"
+          >
+            {{ imageryText[status.imagery] }} · {{ terrainText[status.terrain] }}
+            <button
+              v-if="
+                status.imagery === 'fallback' ||
+                status.terrain === 'fallback' ||
+                status.imageryDetail ||
+                status.terrainDetail
+              "
+              @click="retry"
+            >
+              重试连接
+            </button>
+          </p>
+          <p v-if="status.imageryDetail || status.terrainDetail" class="map-source-detail">
+            {{ status.imageryDetail }} {{ status.terrainDetail }}
+          </p>
+          <p v-if="status.pendingTiles" class="map-demo-note">地表细节加载中，请稍候…</p>
+          <p class="map-demo-note">演示定位 · 编队与边界为虚构叠加，通行规则沿用程序沙盘</p>
+        </template>
+      </section>
+    </Teleport>
+    <ObjectInspector
+      v-if="detail"
+      :detail="detail"
+      :offset="
+        overlayHost?.classList.contains('rts-board')
+          ? '350px'
+          : 'calc(clamp(215px, 16.6vw, 282px) + 36px)'
+      "
+      @close="inspecting = undefined"
+      @locate="scene?.locate(detail.position)"
+    />
   </div>
 </template>
 
 <style>
+.scene-site-directory {
+  margin-top: 7px;
+  text-align: left;
+  border-top: 1px solid #b9c9ad33;
+  padding-top: 6px;
+}
+.scene-site-directory summary {
+  cursor: pointer;
+  font-size: 11px;
+}
+.scene-site-directory > div {
+  display: grid;
+  gap: 4px;
+  max-height: 190px;
+  overflow: auto;
+  margin-top: 6px;
+}
+.scene-site-directory button {
+  text-align: left;
+}
 .map-render-host,
 .map-renderer {
   position: absolute;
@@ -166,6 +255,7 @@ defineExpose({
 }
 .map-layer-panel {
   position: absolute;
+  z-index: 6;
   top: 96px;
   left: 50%;
   transform: translateX(-50%);

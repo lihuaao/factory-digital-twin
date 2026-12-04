@@ -157,6 +157,7 @@ const read = (): BoardView => ({
   time: time.value,
   playing: playing.value,
   selected: selected.value,
+  tasks: snapshot.value.tasks,
   edit: moving.value || facilityTool.value || movingSite.value ? 'place' : 'view',
   draft: emptyDraft,
   paths: false,
@@ -165,6 +166,7 @@ const read = (): BoardView => ({
   ranges: ranges.value,
 })
 function select(id: string) {
+  scene.value?.inspectUnit(id)
   movingSite.value = undefined
   selected.value = id
   moving.value = false
@@ -498,6 +500,10 @@ onBeforeUnmount(() => {
         <rect
           v-for="hq in snapshot.field.sites.filter((s) => s.kind === 'hq')"
           :key="hq.id"
+          :data-site="hq.id"
+          @click.stop="
+            moving || facilityTool || movingSite ? point(hq.p) : scene?.inspectSite(hq.id)
+          "
           :x="hq.p[0] - 7"
           :y="hq.p[1] - 7"
           width="14"
@@ -508,6 +514,9 @@ onBeforeUnmount(() => {
           v-for="site in snapshot.field.sites.filter((s) => s.kind !== 'hq')"
           :key="site.id"
           :data-site="site.id"
+          @click.stop="
+            moving || facilityTool || movingSite ? point(site.p) : scene?.inspectSite(site.id)
+          "
           :x="site.p[0] - 4"
           :y="site.p[1] - 4"
           width="8"
@@ -579,7 +588,7 @@ onBeforeUnmount(() => {
           @build="startFacility"
           @move="startFacilityMove"
           @cancel-move="cancelFacilityMove"
-          @locate="scene?.locate($event.p)"
+          @locate="scene?.locateSite($event.id)"
         />
         <p v-if="facilityTool" role="status">
           正在选址：{{ facilityName[facilityTool]

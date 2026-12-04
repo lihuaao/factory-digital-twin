@@ -26,6 +26,8 @@ import { createDamageEffects } from './damageEffects'
 import { damageDescription, memberHealth } from '../domain/combatStatus'
 import { createConstructionTerrain } from '../domain/constructionTerrain'
 export interface BoardView {
+  selectedSite?: string
+  tasks?: Record<string, string>
   combat?: RangedFrame
   ranges?: boolean
   base?: FieldFrame
@@ -114,6 +116,7 @@ export function createBoardView(
   onPoint: (p: Point2) => void,
   onSelect: (id: string) => void,
   onMapContext: (p: Point2, e: MouseEvent) => void,
+  onSite: (id: string) => void = () => {},
 ) {
   const terrain = read().bounds
   let surface = createConstructionTerrain(terrain, read().base?.sites)
@@ -332,11 +335,25 @@ export function createBoardView(
     if (!click || e.pointerId !== click.id || e.button !== click.button) return
     aim(e)
     if (e.button === 0 && read().edit === 'view') {
-      const picked = ray.intersectObjects(
-        [...models.values()].filter((m) => m.root.visible).map((m) => m.root),
-        true,
-      )[0]
-      if (picked) onSelect(picked.object.userData.formationId)
+      const roots: T.Object3D[] = [...models.values()]
+        .filter((m) => m.root.visible)
+        .map((m) => m.root)
+      if (baseLandmarks) roots.push(baseLandmarks.root)
+      // 地形参与遮挡；沿父级寻找 ID，兼容合批后的建筑网格。
+      roots.push(coast.ground)
+      const picked = ray.intersectObjects(roots, true)[0]
+      let object: T.Object3D | null = picked?.object ?? null
+      while (object) {
+        if (object.userData.siteId) {
+          onSite(object.userData.siteId)
+          break
+        }
+        if (object.userData.formationId) {
+          onSelect(object.userData.formationId)
+          break
+        }
+        object = object.parent
+      }
       return
     }
     const p = groundPoint()
@@ -361,7 +378,13 @@ export function createBoardView(
       label.className = 'atlas-label ' + unit.team
       label.textContent = unit.id
       label.title = '选择 ' + unit.id
-      label.addEventListener('click', () => onSelect(unit.id))
+      label.addEventListener('click', () => {
+        if (read().edit === 'view') onSelect(unit.id)
+        else {
+          const p = atTime(unit, read().time)
+          if (p) onPoint([p.x, p.z])
+        }
+      })
       labels.appendChild(label)
       label.title = `${unit.id} · ${formationInfo(unit).label}`
       item = {
@@ -808,6 +831,14 @@ export function createBoardView(
       sun.target.updateMatrixWorld()
       sun.position.copy(orbit.target).add(new T.Vector3(-175, 230, -80))
     }
+    if (s.selectedSite && s.base) {
+      const site = s.base.sites.find((site) => site.id === s.selectedSite)
+      if (site) {
+        ring.visible = true
+        ring.position.set(site.p[0], elevation(...site.p) + 0.5, site.p[1])
+        ring.scale.setScalar(2)
+      }
+    } else ring.scale.setScalar(1)
     renderer.render(scene, camera)
     if (benchmark && s.playing && measuredPlayback && lastRender)
       performance.measure('harbor-frame', { start: lastRender, end: now })

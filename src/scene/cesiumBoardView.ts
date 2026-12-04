@@ -58,6 +58,7 @@ export async function createCesiumBoardView(
   onMapContext: (p: Point2, e: MouseEvent) => void,
   onStatus: (status: GlobeStatus) => void,
   onError: () => void,
+  onSite: (id: string) => void = () => {},
 ) {
   // 相对 Vite base 定位 Worker/纹理；开发和构建产物均使用本地静态资源。
   ;(window as Window & { CESIUM_BASE_URL?: string }).CESIUM_BASE_URL = new URL(
@@ -237,6 +238,8 @@ export async function createCesiumBoardView(
         onSelect(picked.id.id.slice(5))
       else if (picked?.id instanceof Entity && picked.id.id.startsWith('member:'))
         onSelect(picked.id.id.split(':')[1]!)
+      else if (picked?.id instanceof Entity && /^(site|building):/.test(picked.id.id))
+        onSite(picked.id.id.slice(picked.id.id.indexOf(':') + 1))
       return
     }
     const p = groundAt(e)
