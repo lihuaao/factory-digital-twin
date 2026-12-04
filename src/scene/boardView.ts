@@ -27,6 +27,7 @@ import { damageDescription, memberHealth } from '../domain/combatStatus'
 import { createConstructionTerrain } from '../domain/constructionTerrain'
 import { createWeatherEffects } from './weatherEffects'
 import { weatherLabels, type WeatherState } from '../domain/weather'
+import { modelExtent } from '../domain/modelScale'
 export interface BoardView {
   weather?: WeatherState
   weatherAnimated?: boolean
@@ -150,13 +151,13 @@ export function createBoardView(
   const camera = new T.PerspectiveCamera(
     43,
     1,
-    0.5,
+    0.1,
     terrain.map ? Math.max(6000, terrain.x * 8) : 1700,
   )
   const orbit = new OrbitControls(camera, renderer.domElement)
   configureMapControls(orbit)
   orbit.enableDamping = true
-  orbit.minDistance = 20
+  orbit.minDistance = 3
   orbit.maxDistance = 690
   orbit.maxPolarAngle = Math.PI * 0.465
   orbit.maxTargetRadius = 350
@@ -267,9 +268,13 @@ export function createBoardView(
     if (!p || !s.frame.strength[s.selected]) return
     following = true
     followId = s.selected
-    previousFocus.set(p.x, p.y + 2, p.z)
+    const extent = modelExtent(formationInfo(f!).members[0]!)
+    const focusHeight = Math.min(12, extent * 0.2)
+    previousFocus.set(p.x, p.y + focusHeight, p.z)
     orbit.target.copy(previousFocus)
-    camera.position.copy(previousFocus).add(new T.Vector3(21, 18, 30))
+    camera.position
+      .copy(previousFocus)
+      .add(new T.Vector3(0.65, 0.52, 0.85).normalize().multiplyScalar(Math.max(8, extent * 3.2)))
     orbit.update()
   }
   const stop = () => {
@@ -636,7 +641,11 @@ export function createBoardView(
     if (following && selected) {
       const p = atTime(selected, s.time)
       if (p) {
-        vec.set(p.x, p.y + 2, p.z)
+        vec.set(
+          p.x,
+          p.y + Math.min(12, modelExtent(formationInfo(selected).members[0]!) * 0.2),
+          p.z,
+        )
         camera.position.add(vec.clone().sub(previousFocus))
         orbit.target.copy(vec)
         previousFocus.copy(vec)

@@ -337,7 +337,6 @@ export function buildBaseSites(
     if (site.kind === 'refinery') {
       const mats = modelMaterials(site.team ?? 'blue')
       truck = buildMilitaryModel('truck', mats)
-      truck.scale.setScalar(0.8)
       root.add(truck)
       const usedTruck = new Set<T.Material>()
       truck.traverse((o) => {

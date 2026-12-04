@@ -6,6 +6,7 @@ import {
   type ModelKind,
 } from './formationCatalog'
 import { facilityName, type BaseSite } from './baseMatch'
+import { modelSizeMeters } from './modelScale'
 
 export type PreviewSubject =
   | { type: 'model'; model: ModelKind }
@@ -41,14 +42,14 @@ export const galleryModels: GalleryItem[] = [
     id: `model-${key}`,
     label,
     category: modelCategory(key as ModelKind),
-    description: '原创模型 · 沙盘展示比例',
+    description: `统一比例 · ${modelSizeMeters[key as ModelKind].axis === 'y' ? '身高' : '长度'} ${modelSizeMeters[key as ModelKind].size} 米 · 教学尺寸`,
     subject: { type: 'model' as const, model: key as ModelKind },
   })),
   ...Object.entries({ hq: '大本营', ...facilityName }).map(([key, label]) => ({
     id: `site-${key}`,
     label,
     category: '基地建筑',
-    description: '原创基地设施 · 沙盘展示比例',
+    description: '原创基地设施 · 统一米制比例 · 教学模型',
     subject: { type: 'site' as const, site: key as BaseSite['kind'] },
   })),
 ]

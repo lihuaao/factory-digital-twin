@@ -157,7 +157,8 @@ export function buildCoast(
   ground.receiveShadow = true
   ground.name = 'graded-terrain'
   scene.add(ground)
-  const waterGeo = new T.PlaneGeometry(width, depth)
+  // 海面延伸到编队中心边界之外，容纳米制大型舰艇的护航队形。
+  const waterGeo = new T.PlaneGeometry(width + 1200, depth + 1200)
   waterGeo.rotateX(-Math.PI / 2)
   const water = new T.Mesh(
     waterGeo,

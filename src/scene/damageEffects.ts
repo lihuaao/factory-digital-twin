@@ -1,9 +1,11 @@
 import * as T from 'three'
 import { atTime, elevation } from '../domain/battleBoard'
+import { modelExtent } from '../domain/modelScale'
 import { formationInfo } from '../domain/formationCatalog'
 import { isPersonnel, memberHealth } from '../domain/combatStatus'
 import { memberPosition } from '../domain/formationLayout'
 import type { BoardView } from './boardView'
+import { loftGeometry } from './modelGeometry'
 import { createFireParticles } from './fireParticles'
 import { createSmokeParticles } from './smokeParticles'
 
@@ -29,9 +31,22 @@ export function createDamageEffects(
     new T.BoxGeometry(1, 1, 1),
     new T.MeshLambertMaterial({ color: '#373b35' }),
   )
+  const shipWrecks = make(
+    'ship-wrecks',
+    loftGeometry(
+      [
+        [-0.5, 0.045, 0.025, 0],
+        [-0.3, 0.08, 0.035, 0],
+        [0.25, 0.08, 0.035, 0],
+        [0.5, 0.002, 0.005, 0],
+      ],
+      12,
+    ),
+    new T.MeshLambertMaterial({ color: '#414945' }),
+  )
   const fallen = make(
     'fallen-personnel',
-    new T.CapsuleGeometry(0.48, 1.5, 2, 6),
+    new T.CapsuleGeometry(0.25, 1.3, 2, 6),
     new T.MeshLambertMaterial({ color: '#77725b' }),
   )
   const scars = make(
@@ -41,7 +56,7 @@ export function createDamageEffects(
   )
   const smoke = createSmokeParticles(root, 4096)
   const fire = createFireParticles(root, 'damage-fire', 1024)
-  const pools = [wrecks, fallen, scars]
+  const pools = [wrecks, shipWrecks, fallen, scars]
   const pose = new T.Object3D()
   let windX = 0.24,
     windZ = 0
@@ -170,9 +185,10 @@ export function createDamageEffects(
         const age = s.time - casualty.time
         if (age < 0) continue
         if (isPersonnel(casualty.model)) {
-          add(fallen, x, y + 0.45, z, 1, 1, 1, Math.PI / 2, heading, 0.15)
+          add(fallen, x, y + 0.26, z, 1, 1, 1, Math.PI / 2, heading, 0.15)
           continue
         }
+        const length = modelExtent(casualty.model)
         const ship = [
           'carrier',
           'destroyer',
@@ -182,40 +198,67 @@ export function createDamageEffects(
           'landingShip',
           'patrolBoat',
         ].includes(casualty.model)
-        const size = ship ? 1.8 : 1
-        add(wrecks, x, y + 0.6 * size, z, 3.5 * size, 1.1 * size, 5.2 * size, 0.08, heading, 0.12)
-        add(
-          wrecks,
-          x + Math.cos(heading),
-          y + 1.4 * size,
-          z,
-          2 * size,
-          0.8 * size,
-          2.2 * size,
-          0.35,
-          heading + 0.45,
-          -0.25,
-        )
-        add(
-          scars,
-          x + 3 * Math.cos(heading),
-          y + 0.25,
-          z - 2,
-          0.7 * size,
-          0.3,
-          1.2 * size,
-          0.2,
-          heading,
-        )
+        const size = length / 9.5
+        if (ship) {
+          add(shipWrecks, x, 0.3, z, length, length, length, 0, heading, 0.08)
+          add(
+            wrecks,
+            x,
+            length * 0.035,
+            z,
+            length * 0.08,
+            length * 0.04,
+            length * 0.22,
+            0.1,
+            heading,
+            0.08,
+          )
+        } else {
+          add(
+            wrecks,
+            x,
+            y + 0.6 * size,
+            z,
+            3.5 * size,
+            1.1 * size,
+            length * 0.85,
+            0.08,
+            heading,
+            0.12,
+          )
+          add(
+            wrecks,
+            x + Math.cos(heading),
+            y + 1.4 * size,
+            z,
+            2 * size,
+            0.8 * size,
+            2.2 * size,
+            0.35,
+            heading + 0.45,
+            -0.25,
+          )
+          add(
+            scars,
+            x + 3 * Math.cos(heading),
+            y + 0.25,
+            z - 2,
+            0.7 * size,
+            0.3,
+            1.2 * size,
+            0.2,
+            heading,
+          )
+        }
         if (age < 45)
           plume(
             x,
-            y + size,
+            y + Math.min(5, size),
             z,
             s.time,
             casualty.slot,
             age < 12,
-            size,
+            Math.min(3, size),
             heading,
             1 - T.MathUtils.smoothstep(age, 32, 45),
           )

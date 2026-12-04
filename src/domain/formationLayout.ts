@@ -1,5 +1,6 @@
 import { formationInfo, type FormationType } from './formationCatalog'
 import type { Position } from './battleBoard'
+import { modelExtent } from './modelScale'
 
 export function formationLayout(unit: FormationType) {
   const info = formationInfo(unit)
@@ -9,11 +10,21 @@ export function formationLayout(unit: FormationType) {
         ? 21
         : 13
       : unit.kind === 'wing'
-        ? 15
+        ? Math.max(15, ...info.members.map((m) => modelExtent(m) * 0.8))
         : (unit.kind === 'walkers' && !unit.profile) ||
             info.members.every((m) => ['infantry', 'specialist', 'marine', 'medic'].includes(m))
           ? 2.5
           : 6
+  // 护航舰分列两舷，间距按实际船长留出余量，避免整队排成长达数公里的纵列。
+  if (unit.kind === 'fleet') {
+    const leader = modelExtent(info.members[0]!)
+    const escorts = Math.max(1, ...info.members.slice(1).map(modelExtent))
+    return info.members.map((kind, i) => ({
+      kind,
+      x: i === 0 ? 0 : (i % 2 ? -1 : 1) * (leader * 0.18 + modelExtent(kind) * 0.18 + 12),
+      z: i === 0 ? 0 : leader * 0.2 - Math.floor((i - 1) / 2) * (escorts + 12),
+    }))
+  }
   return info.members.map((kind, i) => ({
     kind,
     x: i === 0 ? 0 : (i % 2 ? -1 : 1) * spacing,

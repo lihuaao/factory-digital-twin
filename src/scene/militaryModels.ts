@@ -2,8 +2,9 @@ import * as T from 'three'
 import type { ModelKind } from '../domain/formationCatalog'
 import type { Team } from '../domain/scenario'
 import { ModelParts, loftGeometry, mergeModelParts, camouflageTexture } from './modelGeometry'
+import { modelExtent, modelSizeMeters } from '../domain/modelScale'
 
-// 参考公开照片中的轮廓语言重新建模；非测绘复刻，尺寸与装备组合为虚构展示比例。
+// 参考公开照片中的轮廓语言重新建模；非测绘复刻，统一米制教学尺寸，不对应特定真实型号。
 export function modelMaterials(team: Team) {
   const material = (color: string, roughness = 0.65, metalness = 0.15) =>
     new T.MeshStandardMaterial({ color, roughness, metalness })
@@ -31,7 +32,7 @@ export function modelMaterials(team: Team) {
     light: material('#ddd9b0', 0.35),
   }
 }
-export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMaterials>) {
+function buildMilitaryModelRaw(kind: ModelKind, m: ReturnType<typeof modelMaterials>) {
   const g = new T.Group(),
     p = new ModelParts(g)
   g.userData.modelKind = kind
@@ -611,14 +612,14 @@ export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMa
           angled.rotation.y = -0.13
           for (const z of [-10, -8.8, -7.6]) box(5.1, 0.018, 0.04, -1.3, 1.66, z, m.white)
           for (const z of [-11, -7, -3, 1]) {
-            const jet = buildMilitaryModel('fighter', m)
+            const jet = buildMilitaryModelRaw('fighter', m)
             jet.scale.setScalar(0.21)
             jet.position.set(-3.75, 1.8, z)
             jet.rotation.y = -0.22
             g.add(jet)
           }
           for (const z of [4, 8]) {
-            const jet = buildMilitaryModel('fighter', m)
+            const jet = buildMilitaryModelRaw('fighter', m)
             jet.scale.setScalar(0.22)
             jet.position.set(2.2, 1.8, z)
             g.add(jet)
@@ -631,7 +632,7 @@ export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMa
             box(0.08, 0.02, 1.3, -0.15, 1.66, z, m.white)
             box(0.7, 0.02, 0.08, -0.5, 1.66, z, m.white)
           }
-          const heli = buildMilitaryModel('helicopter', m)
+          const heli = buildMilitaryModelRaw('helicopter', m)
           heli.scale.setScalar(0.35)
           heli.position.set(-0.5, 1.9, -7)
           g.add(heli)
@@ -1184,4 +1185,21 @@ export function buildMilitaryModel(kind: ModelKind, m: ReturnType<typeof modelMa
   }
   mergeModelParts(g, m.paint, palette)
   return g
+}
+
+export function buildMilitaryModel(kind: ModelKind, materials: ReturnType<typeof modelMaterials>) {
+  const root = buildMilitaryModelRaw(kind, materials)
+  root.updateMatrixWorld(true)
+  const bounds = new T.Box3(),
+    partBounds = new T.Box3()
+  root.traverse((part) => {
+    // 尾流属于视觉效果，不参与船体尺寸标定。
+    if (!(part instanceof T.Mesh) || part.name === 'wake') return
+    part.geometry.computeBoundingBox()
+    bounds.union(partBounds.copy(part.geometry.boundingBox!).applyMatrix4(part.matrixWorld))
+  })
+  const size = bounds.getSize(new T.Vector3())
+  root.scale.setScalar(modelExtent(kind) / size[modelSizeMeters[kind].axis])
+  root.userData.dimensionMeters = modelSizeMeters[kind].size
+  return root
 }

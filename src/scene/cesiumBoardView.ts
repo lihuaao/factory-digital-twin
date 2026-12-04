@@ -100,7 +100,7 @@ export async function createCesiumBoardView(
   controls.zoomEventTypes = [CameraEventType.WHEEL, CameraEventType.PINCH]
   controls.tiltEventTypes = CameraEventType.RIGHT_DRAG
   controls.lookEventTypes = []
-  controls.minimumZoomDistance = 20
+  controls.minimumZoomDistance = 3
   controls.maximumZoomDistance = 40_000_000
   controls.inertiaSpin = 0
   controls.inertiaTranslate = 0
@@ -583,7 +583,7 @@ export async function createCesiumBoardView(
         direction: camera.directionWC.clone(),
         up: camera.upWC.clone(),
       }
-      lookAt(p, 1800)
+      lookAt(p, 180)
     },
     back() {
       if (!saved) return

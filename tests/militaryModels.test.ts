@@ -71,3 +71,22 @@ it('新版单体保持浏览器几何预算，迷彩属性与法线完整', () =
     Object.values(materials).forEach((m) => m.dispose())
   }
 })
+
+it('人物、车辆、飞机和舰艇使用同一米制，尾流不改变船体尺寸', async () => {
+  const { modelSizeMeters } = await import('../src/domain/modelScale')
+  for (const kind of Object.keys(modelNames) as (keyof typeof modelNames)[]) {
+    const materials = modelMaterials('blue')
+    const root = buildMilitaryModel(kind, materials)
+    root.updateMatrixWorld(true)
+    const bounds = new T.Box3()
+    root.traverse((part) => {
+      if (!(part instanceof T.Mesh) || part.name === 'wake') return
+      part.geometry.computeBoundingBox()
+      bounds.union(part.geometry.boundingBox!.clone().applyMatrix4(part.matrixWorld))
+      part.geometry.dispose()
+    })
+    const { axis, size } = modelSizeMeters[kind]
+    expect(bounds.getSize(new T.Vector3())[axis], kind).toBeCloseTo(size, 3)
+    Object.values(materials).forEach((m) => m.dispose())
+  }
+})
