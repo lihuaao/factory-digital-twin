@@ -2,6 +2,7 @@ import * as T from 'three'
 import { atTime, elevation } from '../domain/battleBoard'
 import { attackEnvelope } from '../domain/weaponRules'
 import type { BoardView } from './boardView'
+import { createFireParticles } from './fireParticles'
 
 // 只消费规则层发出的射击记录；不在渲染循环决定命中或伤害。
 export function createCombatEffects(
@@ -11,7 +12,7 @@ export function createCombatEffects(
   const root = new T.Group()
   scene.add(root)
   const projectileGeometry = new T.SphereGeometry(0.7, 6, 4)
-  const impactGeometry = new T.IcosahedronGeometry(1, 1)
+  const impacts = createFireParticles(root, 'impact-fireballs', 1024)
   const tracerMaterial = new T.LineBasicMaterial({
     color: '#ffeab0',
     transparent: true,
@@ -19,14 +20,6 @@ export function createCombatEffects(
     depthWrite: false,
   })
   const projectileMaterial = new T.MeshBasicMaterial({ color: '#fff6bd', toneMapped: false })
-  const impactMaterial = new T.MeshBasicMaterial({
-    color: '#ff963b',
-    transparent: true,
-    opacity: 0.75,
-    wireframe: true,
-    depthWrite: false,
-    toneMapped: false,
-  })
   const rings = [false, true].map((inner) => {
     const ring = new T.LineLoop(
       new T.BufferGeometry().setAttribute(
@@ -43,7 +36,7 @@ export function createCombatEffects(
     root.add(ring)
     return ring
   })
-  const pool: { bullet: T.Mesh; trail: T.Line; impact: T.Mesh }[] = []
+  const pool: { bullet: T.Mesh; trail: T.Line }[] = []
   function item(index: number) {
     if (!pool[index]) {
       const bullet = new T.Mesh(projectileGeometry, projectileMaterial)
@@ -54,17 +47,20 @@ export function createCombatEffects(
         ),
         tracerMaterial,
       )
-      const impact = new T.Mesh(impactGeometry, impactMaterial)
-      root.add(bullet, trail, impact)
-      pool.push({ bullet, trail, impact })
+      root.add(bullet, trail)
+      pool.push({ bullet, trail })
     }
     return pool[index]!
   }
   return {
     update(s: BoardView) {
+      impacts.begin(s.time, s.weather?.windX, s.weather?.windZ)
       const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat
-      if (!s.combat) return
+      if (!s.combat) {
+        impacts.end()
+        return
+      }
       const selected = s.formations.find((u) => u.id === s.selected)
       const pos = selected && atTime(selected, s.time, s.bounds)
       const envelope = selected
@@ -88,7 +84,7 @@ export function createCombatEffects(
       if (s.effects)
         for (const shot of s.combat.shots) {
           const age = s.time - shot.time
-          if (age < 0 || age > 1.7) continue
+          if (age < 0 || age >= 2) continue
           const visual = item(used++)
           const duration =
             shot.projectile === 'bullet' ? 0.28 : shot.projectile === 'arc' ? 0.9 : 0.7
@@ -120,23 +116,63 @@ export function createCombatEffects(
           line.setXYZ(1, tail.x, tail.y, tail.z)
           line.needsUpdate = true
           visual.trail.geometry.computeBoundingSphere()
-          const fade = (age - duration) / 0.8
-          visual.impact.visible = fade >= 0 && fade < 1
-          visual.impact.position.set(shot.to.x, toY + 2, shot.to.z)
-          visual.impact.scale.setScalar(
-            (shot.projectile === 'bullet' ? 2 : 5) * (0.6 + Math.max(0, fade)),
-          )
+          const impactAge = age - duration
+          const life = shot.projectile === 'bullet' ? 0.36 : 1.05
+          if (impactAge < 0 || impactAge >= life) continue
+          const fade = impactAge / life
+          const seed =
+            shot.id.split('').reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0) %
+            997
+          const blast =
+            shot.projectile === 'bullet'
+              ? 0.8
+              : shot.projectile === 'missile' || shot.projectile === 'arc'
+                ? 5
+                : 3.4
+          const wx = (s.weather?.windX ?? 0) * impactAge * 1.6
+          const wz = (s.weather?.windZ ?? 0) * impactAge * 1.6
+          // 分散的膨胀火团组成爆燃轮廓；小口径只有短促火星，避免所有命中都像巨型爆炸。
+          if (shot.projectile !== 'bullet')
+            for (let k = 0; k < 6; k++) {
+              const angle = k * 2.39996 + seed
+              const spread = blast * (0.25 + fade * 0.65)
+              const size = blast * (0.7 + 1.5 * Math.sqrt(fade)) * (k === 0 ? 1.2 : 0.8)
+              impacts.add(
+                shot.to.x + Math.cos(angle) * spread + wx,
+                toY + 1.5 + fade * blast * (0.8 + k * 0.12),
+                shot.to.z + Math.sin(angle) * spread + wz,
+                size,
+                size * 1.1,
+                fade,
+                seed + k * 17,
+                1,
+              )
+            }
+          for (let k = 0; k < 5; k++) {
+            const angle = seed + k * 2.4
+            const travel = blast * fade * 2.8
+            impacts.add(
+              shot.to.x + Math.cos(angle) * travel + wx,
+              toY + 1.5 + Math.sin(fade * Math.PI) * blast * (0.5 + k * 0.12),
+              shot.to.z + Math.sin(angle) * travel + wz,
+              0.2 + blast * 0.08,
+              0.4 + blast * 0.16,
+              fade,
+              seed + k,
+              2,
+            )
+          }
         }
       for (let i = used; i < pool.length; i++) {
-        pool[i]!.bullet.visible = pool[i]!.trail.visible = pool[i]!.impact.visible = false
+        pool[i]!.bullet.visible = pool[i]!.trail.visible = false
       }
+      impacts.end()
     },
     dispose() {
       scene.remove(root)
       projectileGeometry.dispose()
-      impactGeometry.dispose()
+      impacts.dispose()
       projectileMaterial.dispose()
-      impactMaterial.dispose()
       tracerMaterial.dispose()
       rings.forEach((ring) => {
         ring.geometry.dispose()
