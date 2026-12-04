@@ -66,7 +66,15 @@ export function mountReview() {
     ranges: false,
   }
   return {
-    render(time: number, burning = false, windX = 0.85) {
+    render(time: number, burning = false, windX = 0.85, reverseView = false) {
+      if (burning) {
+        camera.position.set(reverseView ? -24 : 24, 18, reverseView ? -32 : 32)
+        camera.lookAt(0, 6, -3)
+      } else {
+        camera.position.set(16, 13, 23)
+        camera.lookAt(0, 3, 0)
+      }
+      camera.updateMatrixWorld()
       effect.update({ ...state, time, effects: !burning })
       const combat = {
         ...frame.board,
@@ -83,20 +91,25 @@ export function mountReview() {
             ]
           : [],
       }
-      damage.update({
-        ...state,
-        time,
-        formations: [],
-        combat,
-        effects: burning,
-        weather: { ...sampleWeather(1, 0), windX, windZ: 0.25 },
-      })
+      damage.update(
+        {
+          ...state,
+          time,
+          formations: [],
+          combat,
+          effects: burning,
+          weather: { ...sampleWeather(1, 0), windX, windZ: 0.25 },
+        },
+        camera,
+      )
       tank.visible = !burning
       renderer.render(scene, camera)
       const fire = scene.getObjectByName('impact-fireballs') as T.Mesh<T.InstancedBufferGeometry>
       renderer.domElement.dataset.particles = String(fire.geometry.instanceCount)
       const flame = scene.getObjectByName('damage-fire') as T.Mesh<T.InstancedBufferGeometry>
       renderer.domElement.dataset.flames = String(flame.geometry.instanceCount)
+      const smoke = scene.getObjectByName('damage-smoke') as T.Mesh<T.InstancedBufferGeometry>
+      renderer.domElement.dataset.smoke = String(smoke.geometry.instanceCount)
     },
     dispose() {
       effect.dispose()

@@ -5,6 +5,7 @@ import { isPersonnel, memberHealth } from '../domain/combatStatus'
 import { memberPosition } from '../domain/formationLayout'
 import type { BoardView } from './boardView'
 import { createFireParticles } from './fireParticles'
+import { createSmokeParticles } from './smokeParticles'
 
 // 所有位置、损伤和退出时间均来自可回放状态；固定实例池控制总览绘制成本。
 export function createDamageEffects(
@@ -38,19 +39,9 @@ export function createDamageEffects(
     new T.IcosahedronGeometry(1, 0),
     new T.MeshLambertMaterial({ color: '#302c24' }),
   )
-  const smoke = make(
-    'damage-smoke',
-    new T.IcosahedronGeometry(1, 1),
-    new T.MeshBasicMaterial({
-      color: '#49443e',
-      transparent: true,
-      opacity: 0.38,
-      depthWrite: false,
-    }),
-    1024,
-  )
+  const smoke = createSmokeParticles(root, 4096)
   const fire = createFireParticles(root, 'damage-fire', 1024)
-  const pools = [wrecks, fallen, scars, smoke]
+  const pools = [wrecks, fallen, scars]
   const pose = new T.Object3D()
   let windX = 0.24,
     windZ = 0
@@ -82,18 +73,27 @@ export function createDamageEffects(
     burning: boolean,
     size = 1,
     heading = 0,
+    opacity = 1,
   ) {
-    for (let i = 0; i < 4; i++) {
-      const f = (time * 0.32 + i / 4 + seed * 0.13) % 1
-      const r = (0.8 + f * 2.8) * size
-      add(
-        smoke,
-        x + windX * f * 12 * size,
-        y + f * 10 * size,
-        z + windZ * f * 12 * size + Math.sin(i * 2 + seed) * f,
-        r,
-        r * 1.3,
-        r,
+    // 交错发射浓烟与薄烟；烟根收束，上方膨胀、旋卷并随风扩散。
+    for (let i = 0; i < 16; i++) {
+      const f = (time * 0.095 + i / 16 + seed * 0.137) % 1
+      const wisp = i % 4 === 0
+      const curl = time * 0.33 + i * 2.399 + seed
+      const spread = (0.16 + f * f * 1.75) * size
+      const drift = (f * 4 + f * f * 10) * size
+      const width = (2.4 + f * 6.8) * size * (wisp ? 1.3 : 1)
+      const fade = Math.min(1, f / 0.09) * (1 - T.MathUtils.smoothstep(f, 0.58, 1))
+      smoke.add(
+        x + windX * drift + Math.sin(curl) * spread,
+        y + (1.05 + f * 12) * size,
+        z + windZ * drift + Math.cos(curl * 0.83) * spread,
+        width,
+        width * (1.12 + Math.sin(i * 4 + seed) * 0.13),
+        f,
+        seed * 17 + i * 7.13,
+        fade * opacity * (wisp ? 0.22 : 0.64),
+        burning ? (1 - f) ** 4 : 0,
       )
     }
     if (burning) {
@@ -132,15 +132,17 @@ export function createDamageEffects(
     }
   }
   return {
-    update(s: BoardView) {
+    update(s: BoardView, camera?: T.Camera) {
       windX = s.weather?.windX ?? 0.24
       windZ = s.weather?.windZ ?? 0
       fire.begin(s.time, windX, windZ)
+      smoke.begin(s.time)
       const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat && s.effects
       for (const mesh of pools) mesh.count = 0
       if (!root.visible || !s.combat) {
         fire.end()
+        smoke.end(camera)
         return
       }
       for (const unit of s.formations) {
@@ -205,14 +207,27 @@ export function createDamageEffects(
           0.2,
           heading,
         )
-        if (age < 45) plume(x, y + size, z, s.time, casualty.slot, age < 12, size, heading)
+        if (age < 45)
+          plume(
+            x,
+            y + size,
+            z,
+            s.time,
+            casualty.slot,
+            age < 12,
+            size,
+            heading,
+            1 - T.MathUtils.smoothstep(age, 32, 45),
+          )
       }
       for (const mesh of pools) mesh.instanceMatrix.needsUpdate = true
       fire.end()
+      smoke.end(camera)
     },
     dispose() {
       scene.remove(root)
       fire.dispose()
+      smoke.dispose()
       for (const mesh of pools) {
         mesh.geometry.dispose()
         ;(mesh.material as T.Material).dispose()

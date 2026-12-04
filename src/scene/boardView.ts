@@ -815,7 +815,7 @@ export function createBoardView(
     }
     drawEffects(s)
     combatEffects.update(s)
-    damageEffects.update(s)
+    damageEffects.update(s, camera)
     drawDraft(s)
     const dense = (!!s.matchFrame || !!s.combat) && s.formations.length >= 16
     // 32ms 是主动限帧，不代表 GPU 过载。用模型合批和按需重绘控制负载，

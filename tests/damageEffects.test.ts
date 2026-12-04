@@ -37,23 +37,45 @@ it('车辆火焰贴近残骸多点燃烧，熄灭后保留烟柱，回看不留�
     T.InstancedBufferGeometry,
     T.ShaderMaterial
   >
-  const smoke = scene.getObjectByName('damage-smoke') as T.InstancedMesh
+  const smoke = scene.getObjectByName('damage-smoke') as T.Mesh<
+    T.InstancedBufferGeometry,
+    T.ShaderMaterial
+  >
   effects.update(state)
   expect(flame.geometry.instanceCount).toBe(10)
-  expect(smoke.count).toBe(4)
+  expect(smoke.geometry.instanceCount).toBeGreaterThan(0)
   effects.update({ ...state, time: 15 })
   expect(flame.geometry.instanceCount).toBe(0)
-  expect(smoke.count).toBe(4)
+  expect(smoke.geometry.instanceCount).toBeGreaterThan(0)
+  const initialOpacity = Array.from(smoke.geometry.getAttribute('particleData').array).filter(
+    (_, i) => i % 4 === 2,
+  )
+  effects.update({ ...state, time: 44 })
+  const fadingOpacity = Array.from(smoke.geometry.getAttribute('particleData').array).filter(
+    (_, i) => i % 4 === 2,
+  )
+  expect(Math.max(...fadingOpacity)).toBeLessThan(Math.max(...initialOpacity) * 0.2)
+  effects.update({ ...state, time: 46 })
+  expect(smoke.visible).toBe(false)
   effects.update({ ...state, time: 0 })
   expect(flame.visible).toBe(false)
-  expect(smoke.count).toBe(0)
+  expect(smoke.geometry.instanceCount).toBe(0)
+  effects.update(state)
+  expect(smoke.visible).toBe(true)
   effects.update({ ...state, effects: false })
   expect(flame.visible).toBe(false)
+  expect(smoke.visible).toBe(false)
   const geometry = vi.spyOn(flame.geometry, 'dispose'),
     material = vi.spyOn(flame.material, 'dispose')
+  const smokeGeometry = vi.spyOn(smoke.geometry, 'dispose'),
+    smokeMaterial = vi.spyOn(smoke.material, 'dispose'),
+    smokeTexture = vi.spyOn(smoke.material.uniforms.smokeAtlas!.value as T.Texture, 'dispose')
   effects.dispose()
   expect(geometry).toHaveBeenCalledOnce()
   expect(material).toHaveBeenCalledOnce()
+  expect(smokeGeometry).toHaveBeenCalledOnce()
+  expect(smokeMaterial).toHaveBeenCalledOnce()
+  expect(smokeTexture).toHaveBeenCalledOnce()
 })
 
 it('烟柱随同一天气风向偏移，切换风向不修改伤害快照', () => {
@@ -76,15 +98,18 @@ it('烟柱随同一天气风向偏移，切换风向不修改伤害快照', () =
   }
   const weather = sampleWeather(1, 0)
   effects.update({ ...state, weather: { ...weather, windX: 1, windZ: 0 } })
-  const smoke = scene.getObjectByName('damage-smoke') as T.InstancedMesh
-  expect(smoke.count).toBeGreaterThan(0)
-  const east = new T.Matrix4(),
-    west = new T.Matrix4()
-  smoke.getMatrixAt(1, east)
+  const smoke = scene.getObjectByName('damage-smoke') as T.Mesh<T.InstancedBufferGeometry>
+  expect(smoke.geometry.instanceCount).toBeGreaterThan(0)
+  const centers = smoke.geometry.getAttribute('particleCenter')
+  const eastX = centers.getX(1),
+    eastY = centers.getY(1)
+  const originalParticles = Array.from(centers.array)
   effects.update({ ...state, weather: { ...weather, windX: -1, windZ: 0 } })
-  smoke.getMatrixAt(1, west)
-  expect(east.elements[12]).toBeGreaterThan(west.elements[12]!)
-  expect(east.elements[13]).toBe(west.elements[13])
+  expect(eastX).toBeGreaterThan(centers.getX(1))
+  expect(eastY).toBe(centers.getY(1))
+  effects.update({ ...state, time: 33 })
+  effects.update({ ...state, weather: { ...weather, windX: 1, windZ: 0 } })
+  expect(Array.from(centers.array)).toEqual(originalParticles)
   expect(JSON.stringify(frame)).toBe(original)
   effects.dispose()
 })
