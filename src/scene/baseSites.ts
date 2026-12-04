@@ -1,9 +1,11 @@
 import * as T from 'three'
 import type { BaseSite } from '../domain/baseMatch'
 import type { FieldFrame } from '../domain/fieldSimulation'
-import { elevation, type MapBounds } from '../domain/battleBoard'
+import type { MapBounds } from '../domain/battleBoard'
 import { ModelParts, mergeModelParts } from './modelGeometry'
 import { buildMilitaryModel, modelMaterials } from './militaryModels'
+import { createConstructionTerrain } from '../domain/constructionTerrain'
+import { alignGroundMember } from './boardActors'
 
 export const facilityGlyph = {
   refinery: 'M-10 8V-3H-5V-10H0V-3H9V8Z',
@@ -16,13 +18,20 @@ export const facilityGlyph = {
   steelMill: 'M-10 8V-4H-5V-11H-1V-4L5 -8V-3H10V8Z',
   chemicalPlant: 'M-7 -10H-1V-4L5 5V9H-11V5L-7 -4ZM5 -9H10V8H6',
 }
-export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
+export function buildBaseSites(
+  sites: BaseSite[],
+  bounds: MapBounds,
+  heightAt = createConstructionTerrain(bounds, sites).heightAt,
+) {
   const root = new T.Group()
+  const origin = new T.Vector3()
   const teamColors = { blue: '#79adb4', red: '#bd8573', neutral: '#b7a276', contested: '#e0dac6' }
   const markers = sites.map((site) => {
     const group = new T.Group(),
       p = new ModelParts(group)
-    group.position.set(site.p[0], elevation(...site.p, bounds), site.p[1])
+    group.name = `facility-${site.id}`
+    group.userData.siteId = site.id
+    group.position.set(site.p[0], heightAt(...site.p), site.p[1])
     root.add(group)
     const material = (color: string, roughness = 0.8, metalness = 0.1) =>
       new T.MeshStandardMaterial({ color, roughness, metalness })
@@ -117,7 +126,7 @@ export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
       box(width * 0.75, 0.14, 0.18, x, height * 0.7 + 0.1, z + length / 2 + 0.15, accent)
     }
     if (site.kind !== 'trench') {
-      box(site.kind === 'hq' ? 28 : 24, 0.3, site.kind === 'hq' ? 25 : 21, 0, -0.2, 0, dark)
+      box(site.kind === 'hq' ? 28 : 24, 0.36, site.kind === 'hq' ? 25 : 21, 0, -0.1, 0, concrete)
       for (const x of [-10, 10]) {
         p.rod([x, 0, -8], [x, 5, -8], 0.07, metal)
         box(1, 0.2, 0.45, x, 5, -8, white)
@@ -294,7 +303,7 @@ export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
     } else {
       for (const [i, x] of [-6, 0, 6].entries()) {
         const z = i % 2 ? -1.5 : 1.5
-        const y = elevation(site.p[0] + x, site.p[1] + z, bounds) - group.position.y
+        const y = heightAt(site.p[0] + x, site.p[1] + z) - group.position.y
         box(6.5, 0.25, 3.6, x, y - 0.1, z, dark)
         for (const side of [-1, 1]) {
           p.ellipsoid(x, y + 0.3, z + side * 2.5, 3.7, 0.7, 1.25, earth)
@@ -351,9 +360,11 @@ export function buildBaseSites(sites: BaseSite[], bounds: MapBounds) {
         if (truck && miner) {
           const x = miner.last[0] + (miner.p[0] - miner.last[0]) * fraction,
             z = miner.last[1] + (miner.p[1] - miner.last[1]) * fraction
-          truck.position.set(x, elevation(x, z, bounds) + 0.1, z)
+          truck.position.set(x, heightAt(x, z) + 0.1, z)
           if (miner.p !== miner.last)
             truck.rotation.y = Math.atan2(miner.p[0] - miner.last[0], miner.p[1] - miner.last[1])
+          // 矿车是独立模型，复用与编队一致的横坡、纵坡贴合。
+          alignGroundMember(truck, origin, 0, heightAt)
         }
         accent.color.set(
           site.kind === 'hq' && site.team && frame.hp[site.team] === 0

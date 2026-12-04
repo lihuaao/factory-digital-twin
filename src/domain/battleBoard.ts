@@ -1,4 +1,4 @@
-import { terrainHeight, type Point2, type Team } from './scenario'
+import type { Point2, Team } from './scenario'
 import {
   catalog,
   formationInfo,
@@ -9,7 +9,7 @@ import {
 export { catalog, formationInfo } from './formationCatalog'
 export type { Kind } from './formationCatalog'
 
-import { fieldRelief, shoreOffset, type MapBounds } from './fieldMaps'
+import { bayRelief, fieldRelief, shoreOffset, type MapBounds } from './fieldMaps'
 export type { MapBounds } from './fieldMaps'
 
 export const duration = 180
@@ -51,7 +51,7 @@ export function elevation(x: number, z: number, bounds?: MapBounds) {
   if (shore < 0) return Math.max(-16, shore * 0.22)
   const slope = Math.min(1, shore / 42)
   if (bounds?.map) return 0.16 * Math.min(shore, 7) + fieldRelief(x, z, bounds) * slope * slope
-  return shore < 7 ? shore * 0.16 : 1.12 + (terrainHeight(x - 72, z) * 1.28 + 1.4) * slope * slope
+  return shore < 7 ? shore * 0.16 : 1.12 + bayRelief(x, z) * slope * slope
 }
 export function validPoint(kind: Kind, [x, z]: Point2, bounds = bayBounds) {
   if (!insideBounds([x, z], bounds)) return false

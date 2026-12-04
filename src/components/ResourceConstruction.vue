@@ -51,6 +51,7 @@ const reports = computed(() =>
     </div>
     <p class="resource-help">
       开局建材 100 木材 / 80 钢材 / 30 化工原料。矿车返厂后物资入账；新建同类成本逐次 +10%。
+      建造或搬移自动整平地基、清理植被；整块占地须位于陆地且不与设施重叠。
     </p>
     <div v-if="movingSite" class="facility-move-prompt" role="status">
       正在搬移 {{ sites.find((s) => s.id === movingSite)?.name }}。点击三维地图或区域图的新位置。

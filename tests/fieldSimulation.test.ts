@@ -70,7 +70,7 @@ it('玩家排队的车队优先使用首车矿石，出厂后释放产线', () =
 })
 it('新增的物资点改变自主目的地，新增兵营参与生产，时间轴保留布置之前的状态', () => {
   const guard = parked('B-01', 'blue', depots[0]!.p),
-    extra = addFacility([], 'depot', 'blue', [-35, 70], 8, bayBounds)
+    extra = addFacility([], 'depot', 'blue', [-35, 30], 8, bayBounds)
   const camp = addFacility([extra], 'barracks', 'blue', [168, 70], 8, bayBounds)
   const sim = simulateField([guard], [extra, camp])
   expect(sim.frames[7]!.sites).toEqual(baseSites)

@@ -20,6 +20,20 @@ export const biomeColors: Record<Biome, string> = {
   marsh: '#758766',
   glacier: '#a4c9d6',
 }
+// 海湾采用宽缓山脊与连续谷底，避免高频噪声把行军和建设区域挤成尖丘。
+export function bayRelief(x: number, z: number) {
+  const ridge = (cx: number, cz: number, sx: number, sz: number, h: number) =>
+    h * Math.exp(-(((x - cx) / sx) ** 2) - ((z - cz) / sz) ** 2)
+  const hills =
+    ridge(-20, -55, 78, 112, 23) +
+    ridge(179, -15, 86, 124, 32) +
+    ridge(-28, 136, 94, 69, 17) +
+    ridge(138, -166, 123, 67, 21) +
+    ridge(236, 152, 100, 76, 18)
+  const valley = 1 - 0.72 * Math.exp(-(((x - 72 - 12 * Math.sin(z / 64)) / 25) ** 2))
+  const detail = 1.1 * Math.sin(x / 24) * Math.cos(z / 31) + 0.4 * Math.sin((x + z) / 13)
+  return 2.4 + (hills + detail) * valley
+}
 export function fieldBounds(key: string | null): MapBounds | undefined {
   if (key === 'mixed') return { map: key, x: 1200, z: 800 }
   const map = biomes.find((b) => b === key)
@@ -40,7 +54,11 @@ function relief(biome: Biome, x: number, z: number) {
   const wave = Math.sin(x / 67) * Math.cos(z / 76)
   switch (biome) {
     case 'hills':
-      return 7 + 38 * (0.5 + 0.5 * wave) ** 2 + 6 * Math.cos((x + z) / 50)
+      return (
+        6 +
+        27 * (0.5 + 0.5 * Math.sin(x / 94) * Math.cos(z / 108)) ** 2 +
+        3 * Math.cos((x + z) / 72)
+      )
     case 'desert':
       return 3 + 18 * (0.5 + 0.5 * Math.sin(x / 29 + 2 * Math.sin(z / 110))) ** 2
     case 'rainforest':

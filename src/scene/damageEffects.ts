@@ -6,7 +6,10 @@ import { memberPosition } from '../domain/formationLayout'
 import type { BoardView } from './boardView'
 
 // 所有位置、损伤和退出时间均来自可回放状态；固定实例池控制总览绘制成本。
-export function createDamageEffects(scene: T.Scene) {
+export function createDamageEffects(
+  scene: T.Scene,
+  terrainHeight?: (x: number, z: number) => number,
+) {
   const root = new T.Group()
   root.name = 'combat-damage'
   scene.add(root)
@@ -109,6 +112,7 @@ export function createDamageEffects(scene: T.Scene) {
   }
   return {
     update(s: BoardView) {
+      const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat && s.effects
       for (const mesh of pools) mesh.count = 0
       if (!root.visible || !s.combat) return
@@ -126,14 +130,14 @@ export function createDamageEffects(scene: T.Scene) {
               ? q.y
               : unit.kind === 'fleet'
                 ? 1
-                : Math.max(0, elevation(q.x, q.z, s.bounds)) + 1
+                : Math.max(0, heightAt(q.x, q.z)) + 1
           add(scars, q.x, y + 1.4, q.z - 0.5, 1.4, 0.18, 1.8, 0.2, q.heading)
           plume(q.x, y + 2, q.z, s.time, slot, hp < 35, hp < 35 ? 1 : 0.6)
         })
       }
       for (const casualty of s.combat.casualties) {
         const { x, z, heading } = casualty.p
-        const y = Math.max(0, elevation(x, z, s.bounds))
+        const y = Math.max(0, heightAt(x, z))
         const age = s.time - casualty.time
         if (age < 0) continue
         if (isPersonnel(casualty.model)) {

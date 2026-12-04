@@ -7,7 +7,6 @@ import {
   bayBounds,
   memberCount,
   formationInfo,
-  elevation as groundHeight,
   type MapBounds,
   type Formation,
   type Frame,
@@ -15,7 +14,7 @@ import {
 } from '../domain/battleBoard'
 import type { Point2 } from '../domain/scenario'
 import { buildCoast } from './boardCoast'
-import { buildFormation, buildDistantFormation, teamColor } from './boardActors'
+import { buildFormation, buildDistantFormation, alignGroundMember, teamColor } from './boardActors'
 import { buildBaseSites } from './baseSites'
 import type { FieldFrame } from '../domain/fieldSimulation'
 import { buildHarborSites } from './harborSites'
@@ -25,6 +24,7 @@ import { battleCenter } from '../domain/skirmish'
 import type { RangedFrame } from '../domain/rangedCombat'
 import { createDamageEffects } from './damageEffects'
 import { damageDescription, memberHealth } from '../domain/combatStatus'
+import { createConstructionTerrain } from '../domain/constructionTerrain'
 export interface BoardView {
   combat?: RangedFrame
   ranges?: boolean
@@ -45,8 +45,12 @@ export interface BoardView {
   labels: boolean
   effects: boolean
 }
-const locationHeight = (kind: Kind, x: number, z: number, bounds: MapBounds) =>
-  kind === 'fleet' ? 0.45 : Math.max(0, groundHeight(x, z, bounds)) + (kind === 'wing' ? 25 : 1)
+const locationHeight = (
+  kind: Kind,
+  x: number,
+  z: number,
+  heightAt: (x: number, z: number) => number,
+) => (kind === 'fleet' ? 0.45 : Math.max(0, heightAt(x, z)) + (kind === 'wing' ? 25 : 1))
 function release(root: T.Object3D) {
   const geos = new Set<T.BufferGeometry>(),
     mats = new Set<T.Material>()
@@ -74,7 +78,12 @@ function glowTexture() {
   ctx.fillRect(0, 0, 64, 64)
   return new T.CanvasTexture(canvas)
 }
-function routeLine(points: Point2[], kind: Kind, color: string, bounds: MapBounds) {
+function routeLine(
+  points: Point2[],
+  kind: Kind,
+  color: string,
+  heightAt: (x: number, z: number) => number,
+) {
   const linePoints: T.Vector3[] = []
   points.forEach(([x, z], i) => {
     const prev = points[Math.max(0, i - 1)]!,
@@ -82,7 +91,7 @@ function routeLine(points: Point2[], kind: Kind, color: string, bounds: MapBound
     for (let j = 1; j <= steps; j++) {
       const u = prev[0] + ((x - prev[0]) * j) / steps,
         v = prev[1] + ((z - prev[1]) * j) / steps
-      linePoints.push(new T.Vector3(u, locationHeight(kind, u, v, bounds) + 0.6, v))
+      linePoints.push(new T.Vector3(u, locationHeight(kind, u, v, heightAt) + 0.6, v))
     }
   })
   const line = new T.Line(
@@ -107,11 +116,18 @@ export function createBoardView(
   onMapContext: (p: Point2, e: MouseEvent) => void,
 ) {
   const terrain = read().bounds
-  const elevation = (x: number, z: number) => groundHeight(x, z, terrain)
-  const atTime = (unit: Formation, time: number) => positionAt(unit, time, terrain)
+  let surface = createConstructionTerrain(terrain, read().base?.sites)
+  let surfaceKey = ''
+  const elevation = (x: number, z: number) => surface.heightAt(x, z)
+  const atTime = (unit: Formation, time: number) => {
+    const p = positionAt(unit, time, terrain)
+    if (p && unit.kind !== 'fleet')
+      p.y = Math.max(0, elevation(p.x, p.z)) + (unit.kind === 'wing' ? 25 : 0.45)
+    return p
+  }
   const scene = new T.Scene()
-  const combatEffects = createCombatEffects(scene)
-  const damageEffects = createDamageEffects(scene)
+  const combatEffects = createCombatEffects(scene, elevation)
+  const damageEffects = createDamageEffects(scene, elevation)
   scene.background = new T.Color('#a6b3ac')
   scene.fog = new T.FogExp2('#a6b3ac', terrain.map ? 0.32 / terrain.z : 0.00125)
   const renderer = new T.WebGLRenderer({ antialias: true })
@@ -143,9 +159,10 @@ export function createBoardView(
   sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024)
   Object.assign(sun.shadow.camera, { left: -190, right: 190, top: 170, bottom: -170, far: 660 })
-  sun.shadow.normalBias = 0.4
-  scene.add(sun)
-  const coast = buildCoast(scene, terrain)
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = 0.08
+  scene.add(sun, sun.target)
+  const coast = buildCoast(scene, terrain, surface)
   let baseLandmarks: ReturnType<typeof buildBaseSites> | undefined
   let displayedSites: FieldFrame['sites'] | undefined
   const actors = new T.Group(),
@@ -163,7 +180,7 @@ export function createBoardView(
       line?: T.Line
       signature: string
       typeKey: string
-      distant: T.InstancedMesh
+      distant: ReturnType<typeof buildDistantFormation>
     }
   >()
   const ring = new T.Mesh(
@@ -336,10 +353,11 @@ export function createBoardView(
     if (!item) {
       const root = buildFormation(unit)
       const distant = buildDistantFormation(unit, root.children)
-      root.add(distant)
+      root.add(distant.root)
       actors.add(root)
       const label = document.createElement('button')
       label.type = 'button'
+      label.dataset.formation = unit.id
       label.className = 'atlas-label ' + unit.team
       label.textContent = unit.id
       label.title = '选择 ' + unit.id
@@ -363,7 +381,7 @@ export function createBoardView(
       .slice()
       .reverse()
       .find((o) => o.at <= s.time)
-    const key = order ? `${order.at}/${order.points.join('|')}` : ''
+    const key = order ? `${surfaceKey}/${order.at}/${order.points.join('|')}` : ''
     if (key !== m.signature) {
       if (m.line) {
         release(m.line)
@@ -371,7 +389,7 @@ export function createBoardView(
         m.line = undefined
       }
       if (order && order.points.length > 1) {
-        m.line = routeLine(order.points, u.kind, teamColor[u.team], terrain)
+        m.line = routeLine(order.points, u.kind, teamColor[u.team], elevation)
         paths.add(m.line)
       }
       m.signature = key
@@ -381,7 +399,7 @@ export function createBoardView(
   function drawDraft(s: BoardView) {
     const u = s.formations.find((f) => f.id === s.selected),
       p = u && atTime(u, s.time)
-    const key = s.edit + '/' + s.selected + '/' + s.draft.join('|')
+    const key = surfaceKey + '/' + s.edit + '/' + s.selected + '/' + s.draft.join('|')
     if (key === draftKey) return
     draftKey = key
     release(draftView)
@@ -389,13 +407,13 @@ export function createBoardView(
     draftView = new T.Group()
     scene.add(draftView)
     if (s.edit !== 'route' || !u || !p) return
-    draftView.add(routeLine([[p.x, p.z], ...s.draft], u.kind, '#ffe291', terrain))
+    draftView.add(routeLine([[p.x, p.z], ...s.draft], u.kind, '#ffe291', elevation))
     for (const [x, z] of s.draft) {
       const dot = new T.Mesh(
         new T.OctahedronGeometry(1.3),
         new T.MeshBasicMaterial({ color: '#ffe291' }),
       )
-      dot.position.set(x, locationHeight(u.kind, x, z, terrain) + 1.1, z)
+      dot.position.set(x, locationHeight(u.kind, x, z, elevation) + 1.1, z)
       draftView.add(dot)
     }
   }
@@ -575,6 +593,16 @@ export function createBoardView(
       return
     lastView = s
     cameraDirty = false
+    const nextSurfaceKey = (s.base?.sites ?? [])
+      .map((site) => `${site.id}:${site.kind}:${site.p}`)
+      .join('|')
+    if (surfaceKey !== nextSurfaceKey) {
+      surfaceKey = nextSurfaceKey
+      surface = createConstructionTerrain(terrain, s.base?.sites)
+      coast.setSurface(surface)
+      container.dataset.foundationCount = String(surface.foundations.length)
+      container.dataset.terrainRevision = String(Number(container.dataset.terrainRevision ?? 0) + 1)
+    }
     const selected = s.formations.find((u) => u.id === s.selected)
     if (following && (s.selected !== followId || !s.frame.strength[s.selected])) following = false
     if (following && selected) {
@@ -602,7 +630,7 @@ export function createBoardView(
           release(baseLandmarks.root)
         }
         displayedSites = s.base.sites
-        baseLandmarks = buildBaseSites(displayedSites, terrain)
+        baseLandmarks = buildBaseSites(displayedSites, terrain, elevation)
         scene.add(baseLandmarks.root)
       }
       baseLandmarks?.update(s.base, s.playing ? s.time % 1 : 1)
@@ -661,24 +689,20 @@ export function createBoardView(
       const distant =
         (!!s.matchFrame || !!s.combat) &&
         s.formations.length >= 16 &&
-        camera.position.distanceTo(m.root.position) >
-          (s.combat ? (u.id === s.selected ? 145 : 65) : 180)
+        camera.position.distanceTo(m.root.position) > (m.distant.root.visible ? 160 : 190)
       const remaining = memberCount(u, s.frame.strength[u.id])
-      m.distant.count = remaining
-      m.distant.visible = distant
+      m.distant.root.visible = distant
+      m.label.dataset.renderMode = distant ? 'instanced-model' : 'detailed-model'
       for (const [member, child] of m.root.children.entries()) {
-        if (child === m.distant) continue
+        if (child === m.distant.root) continue
         child.visible = !distant && member < remaining
-        if (!child.visible) continue
+        if (member >= remaining) continue
         const phase = s.time * 6 + member * 1.8
-        const wx = p.x + child.position.x * cos + child.position.z * sin
-        const wz = p.z - child.position.x * sin + child.position.z * cos
+        const wx = m.root.position.x + child.position.x * cos + child.position.z * sin
+        const wz = m.root.position.z - child.position.x * sin + child.position.z * cos
         if (u.kind === 'convoy' || u.kind === 'walkers')
-          child.position.y = elevation(wx, wz) - p.y + 0.45
-        if ((u.kind === 'convoy' || u.kind === 'walkers') && !child.userData.walker) {
-          const rise = elevation(wx + 2 * sin, wz + 2 * cos) - elevation(wx - 2 * sin, wz - 2 * cos)
-          child.rotation.x = -Math.atan2(rise, 4)
-        } else if (child.userData.walker) {
+          alignGroundMember(child, m.root.position, heading, elevation)
+        if (child.userData.walker) {
           const health = s.combat ? memberHealth(u, s.frame.strength[u.id]!, member) : 100
           const injury = (100 - health) / 100
           child.rotation.x = injury * 0.4
@@ -716,9 +740,11 @@ export function createBoardView(
         })
         if (s.combat && !child.userData.walker && u.kind !== 'fleet') {
           const injury = 1 - memberHealth(u, s.frame.strength[u.id]!, member) / 100
-          child.rotation.z = injury * 0.12
+          if (u.kind === 'wing') child.rotation.z = injury * 0.12
+          else child.rotation.z += injury * 0.12
         }
       }
+      if (distant) m.distant.update(remaining)
       if (u.id === s.selected) {
         ring.visible = true
         ring.position.set(p.x, p.y + 0.34, p.z)
@@ -764,10 +790,24 @@ export function createBoardView(
     damageEffects.update(s)
     drawDraft(s)
     const dense = (!!s.matchFrame || !!s.combat) && s.formations.length >= 16
-    // 32ms 是主动限帧，不代表 GPU 过载。用远景简模和按需重绘控制负载，
+    // 32ms 是主动限帧，不代表 GPU 过载。用模型合批和按需重绘控制负载，
     // 不再根据帧间隔缩小画布，避免正常播放把近景永久降成低分辨率。
     renderer.shadowMap.enabled =
-      !s.combat && (!dense || camera.position.distanceTo(orbit.target) < 130)
+      (!s.combat && !dense) || camera.position.distanceTo(orbit.target) < 130
+    if (renderer.shadowMap.enabled) {
+      // 跟随观察区域分配阴影精度，建造到远处也保留接地投影。
+      const radius = camera.position.distanceTo(orbit.target) < 130 ? 85 : 190
+      Object.assign(sun.shadow.camera, {
+        left: -radius,
+        right: radius,
+        top: radius,
+        bottom: -radius,
+      })
+      sun.shadow.camera.updateProjectionMatrix()
+      sun.target.position.copy(orbit.target)
+      sun.target.updateMatrixWorld()
+      sun.position.copy(orbit.target).add(new T.Vector3(-175, 230, -80))
+    }
     renderer.render(scene, camera)
     if (benchmark && s.playing && measuredPlayback && lastRender)
       performance.measure('harbor-frame', { start: lastRender, end: now })

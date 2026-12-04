@@ -8,16 +8,18 @@ import {
 } from './baseMatch'
 import { purchaseFacility, type Economy } from './constructionEconomy'
 import type { Point2, Team } from './scenario'
+import { footprintsOverlap, validateFoundation } from './constructionTerrain'
 
 export type FacilityMove = { action: 'move'; site: string; team: Team; p: Point2; at: number }
 // 建设与搬移共用有序记录，同一秒也按照玩家操作顺序执行。
 export type FacilityOrder = BaseSite | FacilityMove
 export const isFacilityBuild = (order: FacilityOrder): order is BaseSite => !('action' in order)
 
-function validatePosition(sites: BaseSite[], p: Point2, bounds: MapBounds) {
+function validatePosition(sites: BaseSite[], kind: BaseSite['kind'], p: Point2, bounds: MapBounds) {
   if (!p.every(Number.isFinite) || !validPoint('walkers', p, bounds))
     throw Error('请选择地图内的陆地')
-  if (sites.some((s) => Math.hypot(s.p[0] - p[0], s.p[1] - p[1]) < 14))
+  validateFoundation(kind, p, bounds)
+  if (sites.some((s) => footprintsOverlap(s, { kind, p })))
     throw Error('这里离已有设施太近，请换一个位置')
 }
 
@@ -31,7 +33,7 @@ export function addFacility(
   initialSites: BaseSite[] = startingSites(bounds),
 ): BaseSite {
   if (existing.length >= 24) throw Error('本局最多新增 24 处设施')
-  validatePosition([...initialSites, ...existing], p, bounds)
+  validatePosition([...initialSites, ...existing], kind, p, bounds)
   const number = existing.length + 1
   return {
     id: `site-${number}`,
@@ -50,6 +52,7 @@ export function moveFacility(sites: BaseSite[], command: FacilityMove, bounds: M
   if (site.team !== command.team || site.kind === 'hq') throw Error('只能搬移己方已建成的设施')
   validatePosition(
     sites.filter((s) => s.id !== site.id),
+    site.kind,
     command.p,
     bounds,
   )

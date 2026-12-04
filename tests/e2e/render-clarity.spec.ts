@@ -27,9 +27,10 @@ test('高像素密度屏幕连续对战、暂停和跟随近景不降低画布�
   await expectClear()
   await page.getByRole('button', { name: '全军出击', exact: true }).click()
   // 覆盖旧自适应逻辑的两个采样周期，按实际绘制帧数等待。
+  // 远景保留完整模型后，软件 WebGL 的 2× 像素绘制需要更长时间；仍检查全部 50 帧。
   await expect
     .poll(() => page.evaluate(() => performance.getEntriesByName('harbor-frame').length), {
-      timeout: 90000,
+      timeout: 120000,
     })
     .toBeGreaterThanOrEqual(50)
   await expectClear()

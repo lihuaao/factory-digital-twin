@@ -4,7 +4,10 @@ import { attackEnvelope } from '../domain/weaponRules'
 import type { BoardView } from './boardView'
 
 // 只消费规则层发出的射击记录；不在渲染循环决定命中或伤害。
-export function createCombatEffects(scene: T.Scene) {
+export function createCombatEffects(
+  scene: T.Scene,
+  terrainHeight?: (x: number, z: number) => number,
+) {
   const root = new T.Group()
   scene.add(root)
   const projectileGeometry = new T.SphereGeometry(0.7, 6, 4)
@@ -59,6 +62,7 @@ export function createCombatEffects(scene: T.Scene) {
   }
   return {
     update(s: BoardView) {
+      const heightAt = terrainHeight ?? ((x: number, z: number) => elevation(x, z, s.bounds))
       root.visible = !!s.combat
       if (!s.combat) return
       const selected = s.formations.find((u) => u.id === s.selected)
@@ -75,7 +79,7 @@ export function createCombatEffects(scene: T.Scene) {
           const a = (k / 129) * Math.PI * 2,
             x = pos.x + Math.sin(a) * radius,
             z = pos.z + Math.cos(a) * radius
-          attr.setXYZ(k, x, Math.max(0, elevation(x, z, s.bounds)) + 1.4, z)
+          attr.setXYZ(k, x, Math.max(0, heightAt(x, z)) + 1.4, z)
         }
         attr.needsUpdate = true
         ring.geometry.computeBoundingSphere()
@@ -89,10 +93,16 @@ export function createCombatEffects(scene: T.Scene) {
           const duration =
             shot.projectile === 'bullet' ? 0.28 : shot.projectile === 'arc' ? 0.9 : 0.7
           const f = Math.min(1, age / duration)
+          const fromY =
+            shot.from.y +
+            heightAt(shot.from.x, shot.from.z) -
+            elevation(shot.from.x, shot.from.z, s.bounds)
+          const toY =
+            shot.to.y + heightAt(shot.to.x, shot.to.z) - elevation(shot.to.x, shot.to.z, s.bounds)
           const point = (fraction: number) =>
             new T.Vector3(
               T.MathUtils.lerp(shot.from.x, shot.to.x, fraction),
-              T.MathUtils.lerp(shot.from.y + 3, shot.to.y + 2, fraction) +
+              T.MathUtils.lerp(fromY + 3, toY + 2, fraction) +
                 (shot.projectile === 'arc'
                   ? Math.sin(fraction * Math.PI) * 35
                   : shot.projectile === 'missile'
@@ -112,7 +122,7 @@ export function createCombatEffects(scene: T.Scene) {
           visual.trail.geometry.computeBoundingSphere()
           const fade = (age - duration) / 0.8
           visual.impact.visible = fade >= 0 && fade < 1
-          visual.impact.position.set(shot.to.x, shot.to.y + 2, shot.to.z)
+          visual.impact.position.set(shot.to.x, toY + 2, shot.to.z)
           visual.impact.scale.setScalar(
             (shot.projectile === 'bullet' ? 2 : 5) * (0.6 + Math.max(0, fade)),
           )

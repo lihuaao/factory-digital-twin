@@ -43,6 +43,9 @@ for (const mode of ['skirmish', 'base'] as const) {
     await resources.getByRole('button', { name: '布置兵营', exact: true }).click()
     await point(220)
     await expectPosition(220, 150)
+    const terrain = page.locator('.map-renderer')
+    await expect(terrain).toHaveAttribute('data-foundation-count', '16')
+    const builtRevision = Number(await terrain.getAttribute('data-terrain-revision'))
     const original = await coordinates.innerText()
     await expect(resources.locator('[data-resource="wood"]')).toHaveText('50')
     await time.fill('10')
@@ -58,6 +61,10 @@ for (const mode of ['skirmish', 'base'] as const) {
     await expect(coordinates).toHaveText(original)
     await point(260)
     await expectPosition(260, 150)
+    await expect
+      .poll(async () => Number(await terrain.getAttribute('data-terrain-revision')))
+      .toBeGreaterThan(builtRevision)
+    const movedRevision = Number(await terrain.getAttribute('data-terrain-revision'))
     const relocated = await coordinates.innerText()
     await expect(move).toHaveAttribute('aria-pressed', 'false')
     await expect(resources.locator('[data-resource="wood"]')).toHaveText(wood!)
@@ -77,6 +84,9 @@ for (const mode of ['skirmish', 'base'] as const) {
     await expect(coordinates).toHaveText(relocated)
     await time.fill('9')
     await expect(coordinates).toHaveText(original)
+    await expect
+      .poll(async () => Number(await terrain.getAttribute('data-terrain-revision')))
+      .toBeGreaterThan(movedRevision)
     await time.fill('10')
     await expect(coordinates).toHaveText(relocated)
     if (mode === 'base') {

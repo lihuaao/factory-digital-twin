@@ -1,7 +1,6 @@
 import * as T from 'three'
-import { formationInfo, type Formation } from '../domain/battleBoard'
+import type { Formation } from '../domain/battleBoard'
 import { buildMilitaryModel, modelMaterials } from './militaryModels'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { formationLayout } from '../domain/formationLayout'
 export { formationLayout } from '../domain/formationLayout'
 export const teamColor = { blue: '#67d8ed', red: '#ff897a' }
@@ -22,55 +21,86 @@ export function buildFormation(unit: Formation) {
   group.traverse((obj) => (obj.userData.formationId = unit.id))
   return group
 }
-// 远处使用单次实例化绘制；近处恢复每个成员的原创模型。
+// 远景按真实装备及部件合批，几何和材质直接复用近景模型。
+// 混合编队中的步兵、补给车等保留自己的模型，不能套用领队的占位轮廓。
 export function buildDistantFormation(unit: Formation, members: T.Object3D[]) {
-  // 远景装甲保留履带、车体、炮塔及炮管轮廓，避免总览退化为单纯方块。
-  const armorOutline = () => {
-    const parts = [
-      new T.BoxGeometry(3.2, 1.3, 5.6),
-      new T.BoxGeometry(0.65, 1.1, 5.7).translate(-1.7, -0.2, 0),
-      new T.BoxGeometry(0.65, 1.1, 5.7).translate(1.7, -0.2, 0),
-    ]
-    const lead = formationInfo(unit).members[0]!
-    if (['tank', 'ifv', 'howitzer'].includes(lead)) {
-      parts.push(
-        new T.BoxGeometry(1.9, 0.8, 2.2).translate(0, 0.9, 0.2),
-        new T.BoxGeometry(0.22, 0.22, lead === 'howitzer' ? 4.7 : 3.5).translate(0, 1, 2.3),
-      )
-    } else {
-      parts.push(new T.BoxGeometry(2.8, 1.5, 1.8).translate(0, 0.8, 1.5))
-      const launch = ['rocket', 'mlrs', 'sam'].includes(lead)
-      parts.push(
-        new T.BoxGeometry(2.6, launch ? 1 : 1.8, 3.2)
-          .rotateX(launch ? -0.3 : 0)
-          .translate(0, 1.1, -1),
-      )
-    }
-    const result = mergeGeometries(parts)!
-    parts.forEach((p) => p.dispose())
-    return result
-  }
-  const outline =
-    unit.kind === 'wing'
-      ? new T.ConeGeometry(3.4, 9, 3).rotateX(Math.PI / 2)
-      : unit.kind === 'fleet'
-        ? new T.SphereGeometry(1, 5, 3).scale(2, 1, 5)
-        : unit.kind === 'walkers'
-          ? new T.CapsuleGeometry(0.65, 1.5, 1, 4)
-          : armorOutline()
-  const mesh = new T.InstancedMesh(
-    outline,
-    new T.MeshLambertMaterial({ color: unit.team === 'blue' ? '#75a4ae' : '#bd8773' }),
-    members.length,
-  )
-  const pose = new T.Object3D()
+  const root = new T.Group()
+  root.name = 'formation-instances'
+  const groups = new Map<string, { slot: number; part: T.Mesh; member: T.Object3D }[]>()
   members.forEach((member, i) => {
-    pose.position.copy(member.position)
-    pose.position.y = 1
-    pose.updateMatrix()
-    mesh.setMatrixAt(i, pose.matrix)
+    function visit(part: T.Object3D, path: string) {
+      if (part instanceof T.Mesh) {
+        const key = `${member.userData.modelKind}/${path}`
+        const group = groups.get(key) ?? []
+        group.push({ slot: i, part, member })
+        groups.set(key, group)
+      }
+      part.children.forEach((child, index) => visit(child, `${path}/${index}`))
+    }
+    visit(member, '')
   })
-  mesh.visible = false
-  mesh.userData.formationId = unit.id
-  return mesh
+  const batches = [...groups.values()].map((sources) => {
+    const source = sources[0]!.part
+    const mesh = new T.InstancedMesh(source.geometry, source.material, sources.length)
+    mesh.userData.formationId = unit.id
+    mesh.userData.modelKind = sources[0]!.member.userData.modelKind
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.castShadow = source.castShadow
+    mesh.receiveShadow = source.receiveShadow
+    root.add(mesh)
+    return { mesh, sources }
+  })
+  const inverse = new T.Matrix4(),
+    matrix = new T.Matrix4()
+  root.visible = false
+  return {
+    root,
+    update(remaining: number) {
+      const parent = root.parent
+      if (!parent) return
+      parent.updateWorldMatrix(true, true)
+      inverse.copy(root.matrixWorld).invert()
+      for (const { mesh, sources } of batches) {
+        mesh.count = 0
+        for (const { slot, part, member } of sources) {
+          if (slot >= remaining) continue
+          // 成员根节点由远近景切换隐藏；部件自身的可见状态（如尾流）仍须遵守。
+          let visible = true
+          for (let node: T.Object3D | null = part; node && node !== member; node = node.parent)
+            visible &&= node.visible
+          if (!visible) continue
+          matrix.multiplyMatrices(inverse, part.matrixWorld)
+          mesh.setMatrixAt(mesh.count++, matrix)
+        }
+        mesh.instanceMatrix.needsUpdate = true
+        // 地形高度、转向和减员均会改变实例包围体，拾取和视锥裁剪同步更新。
+        mesh.computeBoundingSphere()
+        mesh.computeBoundingBox()
+      }
+    },
+  }
+}
+
+// 两种绘制方式共用成员姿态；禁止只按编队中心高度摆放远景成员。
+export function alignGroundMember(
+  member: T.Object3D,
+  origin: T.Vector3,
+  heading: number,
+  elevation: (x: number, z: number) => number,
+) {
+  const sin = Math.sin(heading),
+    cos = Math.cos(heading)
+  const x = origin.x + member.position.x * cos + member.position.z * sin
+  const z = origin.z - member.position.x * sin + member.position.z * cos
+  // 模型轮胎/鞋底已以局部 y≈0 建模，仅留微小余量，避免整队悬浮。
+  member.position.y = elevation(x, z) - origin.y + 0.08
+  if (!member.userData.walker) {
+    const facing = heading + member.rotation.y,
+      fs = Math.sin(facing),
+      fc = Math.cos(facing)
+    const rise = elevation(x + 2 * fs, z + 2 * fc) - elevation(x - 2 * fs, z - 2 * fc)
+    const bank = elevation(x + 1.5 * fc, z - 1.5 * fs) - elevation(x - 1.5 * fc, z + 1.5 * fs)
+    member.rotation.x = -Math.atan2(rise, 4)
+    member.rotation.z = Math.atan2(bank, 3)
+  }
 }
