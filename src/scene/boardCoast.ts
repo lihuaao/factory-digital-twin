@@ -162,9 +162,22 @@ export function buildCoast(
   const water = new T.Mesh(
     waterGeo,
     new T.ShaderMaterial({
-      uniforms: { clock: { value: 0 }, shoreOffset: { value: shoreOffset(bounds) } },
-      vertexShader: `varying vec3 w; void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+      fog: true,
+      uniforms: {
+        ...T.UniformsUtils.clone(T.UniformsLib.fog!),
+        clock: { value: 0 },
+        shoreOffset: { value: shoreOffset(bounds) },
+      },
+      vertexShader: `varying vec3 w;
+#include <fog_pars_vertex>
+void main(){
+  w=(modelMatrix*vec4(position,1.)).xyz;
+  vec4 mvPosition=viewMatrix*vec4(w,1.);
+  gl_Position=projectionMatrix*mvPosition;
+  #include <fog_vertex>
+}`,
       fragmentShader: `varying vec3 w;uniform float clock;uniform float shoreOffset;
+#include <fog_pars_fragment>
 float coast(float z){return shoreOffset-78.+17.*sin(z*.022)+7.*sin(z*.048+.7);}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
@@ -181,6 +194,7 @@ void main(){
   float foam=1.-smoothstep(.05,.76,abs(d-(1.+warp*1.3+.7*sin(w.z*.19+clock))));
   col=mix(col,vec3(.40,.56,.50),foam*(.35+.6*chop));gl_FragColor=vec4(col,1.);
 #include <colorspace_fragment>
+#include <fog_fragment>
 }`,
     }),
   )

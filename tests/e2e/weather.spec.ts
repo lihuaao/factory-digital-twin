@@ -4,6 +4,9 @@ import { sampleWeather, weatherLabels } from '../../src/domain/weather'
 test('随机天气自动叠加、暂停、回看，固定种子可复现且只影响画面', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('net::')) errors.push(m.text())
+  })
   const seed = Array.from({ length: 300 }, (_, i) => i).find((seed) => {
     const w = sampleWeather(seed, 0)
     return w.rain > 0.9 && w.wind > 0.9 && w.fog > 0.7
@@ -51,5 +54,38 @@ test('随机天气自动叠加、暂停、回看，固定种子可复现且只�
   await expect(weather).toBeInViewport()
   await animation.check()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('大雾下海陆过渡一致，总览与跟随近景保留可读性', async ({ page }) => {
+  test.slow()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('net::')) errors.push(m.text())
+  })
+  const seed = Array.from({ length: 300 }, (_, i) => i).find(
+    (seed) => sampleWeather(seed, 200).fog === 1,
+  )!
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.goto(`/?view=skirmish&weatherSeed=${seed}`)
+  await expect(page.getByTestId('skirmish-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 30000,
+  })
+  await page.getByRole('slider', { name: '对战时间' }).fill('200')
+  await expect(page.getByRole('region', { name: '自动模拟天气' })).toContainText('大雾')
+  await page.screenshot({ path: 'test-results/fog-overview.png' })
+  await page.getByRole('slider', { name: '对战时间' }).fill('0')
+  // 首轮也使用大雾种子，以同一天气检视近景的车辆和地表。
+  const nearSeed = Array.from({ length: 300 }, (_, i) => i).find(
+    (seed) => sampleWeather(seed, 0).fog === 1,
+  )!
+  await page.goto(`/?view=skirmish&weatherSeed=${nearSeed}`)
+  await expect(page.getByTestId('skirmish-scene')).toHaveAttribute('data-ready', 'true', {
+    timeout: 30000,
+  })
+  await page.getByRole('button', { name: 'B-01 装甲突击群', exact: true }).click()
+  await page.getByRole('button', { name: '跟随', exact: true }).click()
+  await page.screenshot({ path: 'test-results/fog-follow.png' })
   expect(errors).toEqual([])
 })

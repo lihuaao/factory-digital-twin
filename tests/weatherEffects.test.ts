@@ -34,7 +34,8 @@ it('风雨雾可同时显示，固定粒子池复用并释放全部图形资源'
   effects.update(storm, 4, new T.Vector3(), 300)
   expect(rain.visible && wind.visible && hail.visible).toBe(true)
   expect(snow.visible).toBe(false)
-  expect((scene.fog as T.FogExp2).density).toBeGreaterThan(originalFog.density)
+  const fog = scene.fog as unknown as T.Fog
+  expect(T.MathUtils.smoothstep(300, fog.near, fog.far)).toBeGreaterThan(0.05)
   const first = Array.from(rain.geometry.getAttribute('position').array)
   effects.update(storm, 5, new T.Vector3(), 300)
   expect(Array.from(rain.geometry.getAttribute('position').array)).not.toEqual(first)
@@ -48,4 +49,26 @@ it('风雨雾可同时显示，固定粒子池复用并释放全部图形资源'
   expect(scene.background).toBe(background)
   expect(sun.intensity).toBe(2.45)
   disposals.forEach((dispose) => expect(dispose).toHaveBeenCalledOnce())
+})
+
+it('大雾保留近处与观察中心的细节，远处逐渐变浓，各地图尺度和缩放下不整屏泛白', () => {
+  for (const density of [0.00125, 0.00032]) {
+    const scene = new T.Scene(),
+      sun = new T.DirectionalLight()
+    scene.fog = new T.FogExp2('#a6b3ac', density)
+    const effects = createWeatherEffects(scene, sun)
+    const state = { ...sampleWeather(1, 0), fog: 1, rain: 0, snow: 0 }
+    for (const distance of [40, 300, 690, 3000]) {
+      effects.update(state, 0, new T.Vector3(), distance)
+      const fog = scene.fog as unknown as T.Fog
+      const focus = T.MathUtils.smoothstep(distance, fog.near, fog.far)
+      expect(T.MathUtils.smoothstep(10, fog.near, fog.far)).toBe(0)
+      expect(focus).toBeLessThan(0.5)
+      expect(T.MathUtils.smoothstep(distance * 1.5, fog.near, fog.far)).toBeGreaterThan(focus)
+      const denseFar = fog.far
+      effects.update({ ...state, fog: 0 }, 0, new T.Vector3(), distance)
+      expect(fog.far).toBeGreaterThan(denseFar)
+    }
+    effects.dispose()
+  }
 })

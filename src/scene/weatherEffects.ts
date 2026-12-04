@@ -8,11 +8,11 @@ export function createWeatherEffects(scene: T.Scene, sun: T.DirectionalLight) {
   const originalLight = sun.intensity
   const baseDensity = originalFog instanceof T.FogExp2 ? originalFog.density : 0.00125
   const sky = new T.Color(),
-    fog = new T.FogExp2('#a6b3ac')
+    fog = new T.Fog('#a6b3ac')
   const clear = new T.Color('#a6b3ac'),
     overcast = new T.Color('#697b88')
   const cold = new T.Color('#c1cfd8'),
-    mist = new T.Color('#c3cece')
+    mist = new T.Color('#9eaeae')
   // 圆形雪花遮罩，不下载外部贴图。
   const pixels = new Uint8Array(32 * 32 * 4)
   for (let y = 0; y < 32; y++)
@@ -93,12 +93,18 @@ export function createWeatherEffects(scene: T.Scene, sun: T.DirectionalLight) {
         .copy(clear)
         .lerp(overcast, state.cloud * 0.8)
         .lerp(cold, state.snow * 0.45)
-        .lerp(mist, state.fog * 0.75)
+        .lerp(mist, state.fog * 0.6)
       scene.background = sky
       fog.color.copy(sky)
-      fog.density = Math.min(
-        baseDensity * (1 + state.fog * 4.2 + state.rain * 0.6 + state.snow * 0.8),
-        1.9 / Math.max(60, distance),
+      // 近处留出清晰区，远景平滑融入雾色。总览拉远时保留观察中心，
+      // 避免指数雾在高位镜头下把整片地面洗白；近景仍按地图尺度衰减。
+      const haze = Math.min(1, state.fog + state.rain * 0.18 + state.snow * 0.22)
+      const visibility = 1 / baseDensity
+      fog.near = Math.max(12, Math.min(distance * (0.72 - haze * 0.24), visibility * 0.22))
+      fog.far = Math.max(
+        fog.near + 80,
+        visibility * (2.5 - haze * 1.45),
+        distance * (3.8 - haze * 1.7),
       )
       scene.fog = fog
       sun.intensity = 2.45 - state.cloud * 1.35 - state.fog * 0.3
