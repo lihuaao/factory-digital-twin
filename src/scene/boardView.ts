@@ -850,6 +850,7 @@ export function createBoardView(
         s.weatherAnimated ? s.time : 0,
         orbit.target,
         camera.position.distanceTo(orbit.target),
+        s.weatherAnimated,
       )
       container.dataset.weather = weatherLabels(s.weather).join('+')
       container.dataset.weatherTime = String(s.weatherAnimated ? s.time : 0)

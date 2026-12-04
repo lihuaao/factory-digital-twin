@@ -10,6 +10,9 @@ export type WeatherState = {
   wind: number
   windX: number
   windZ: number
+  typhoon: number
+  thunder: number
+  dust: number
   sunny: boolean
   nextChange: number
   phase: '持续' | '酝酿' | '增强' | '减弱'
@@ -27,7 +30,10 @@ const profiles = [
   { cloud: 0.95, rain: 0, snow: 1, hail: 0, fog: 0.7, wind: 0.9 },
   { cloud: 0.65, rain: 0, snow: 0, hail: 0, fog: 1, wind: 0.1 },
   { cloud: 0.4, rain: 0, snow: 0, hail: 0, fog: 0.1, wind: 0.95 },
-] as const
+  { cloud: 1, rain: 1, snow: 0, hail: 0, fog: 0.65, wind: 1, typhoon: 1 },
+  { cloud: 0.95, rain: 0.85, snow: 0, hail: 0, fog: 0.35, wind: 0.6, thunder: 1 },
+  { cloud: 0.45, rain: 0, snow: 0, hail: 0, fog: 0, wind: 0.85, dust: 1 },
+].map((profile) => ({ typhoon: 0, thunder: 0, dust: 0, ...profile }))
 function random(seed: number, index: number) {
   let value = (seed + Math.imul(index + 1, 0x9e3779b9)) | 0
   value = Math.imul(value ^ (value >>> 16), 0x21f0aaad)
@@ -40,10 +46,14 @@ function target(seed: number, index: number, map?: FieldMap) {
     map === 'glacier'
       ? [0, 1, 5, 5, 6, 6, 7, 8]
       : map === 'desert'
-        ? [0, 0, 0, 1, 2, 4, 8, 8]
+        ? [0, 0, 0, 1, 2, 4, 8, 8, 10, 11, 11, 11]
         : map === 'rainforest' || map === 'marsh'
-          ? [1, 2, 2, 3, 3, 4, 7, 8]
-          : [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+          ? [1, 2, 2, 3, 3, 4, 7, 8, 9, 10, 10]
+          : map === 'mixed'
+            ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+            : map === 'hills'
+              ? [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 10]
+              : [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   const profile = profiles[candidates[Math.floor(random(seed, index * 2) * candidates.length)]!]!
   const direction = random(seed, index * 2 + 1) * Math.PI * 2
   return {
@@ -70,9 +80,9 @@ export function sampleWeather(seed: number, time: number, map?: FieldMap): Weath
   }
   const t = smooth(progress)
   const mix = (a: number, b: number, weight = t) => a + (b - a) * weight
-  const switchedPrecipitation = from.snow > 0 !== to.snow > 0
+  const switchedPrecipitation = from.snow > 0 !== to.snow > 0 || from.dust > 0 !== to.dust > 0
   // 雨/冰雹与雪换相时先淡出再淡入，避免两类互斥降水交叉显示。
-  const precipitation = (key: 'rain' | 'snow' | 'hail') =>
+  const precipitation = (key: 'rain' | 'snow' | 'hail' | 'dust' | 'typhoon' | 'thunder') =>
     switchedPrecipitation
       ? t < 0.5
         ? from[key] * (1 - t * 2)
@@ -92,12 +102,16 @@ export function sampleWeather(seed: number, time: number, map?: FieldMap): Weath
     snow = precipitation('snow'),
     hail = precipitation('hail')
   const fog = mix(from.fog, to.fog)
-  const wind = mix(from.wind, to.wind)
+  const typhoon = precipitation('typhoon'),
+    thunder = precipitation('thunder'),
+    dust = precipitation('dust')
+  const wind = mix(from.wind, to.wind) * (1 - typhoon * 0.12 * (0.5 + 0.5 * Math.sin(safeTime / 7)))
   const fromAngle = Math.atan2(from.windX, from.windZ),
     toAngle = Math.atan2(to.windX, to.windZ)
   const turn = Math.atan2(Math.sin(toAngle - fromAngle), Math.cos(toAngle - fromAngle))
-  const direction = fromAngle + turn * t + Math.sin(safeTime / 90 + seed) * 0.07
-  const energy = (w: typeof from) => w.cloud + w.rain + w.snow + w.hail + w.wind + w.fog
+  const direction = fromAngle + turn * t + Math.sin(safeTime / 90 + seed) * (0.07 + typhoon * 0.22)
+  const energy = (w: typeof from) =>
+    w.cloud + w.rain + w.snow + w.hail + w.wind + w.fog + w.typhoon + w.thunder + w.dust
   const strengthening = switchedPrecipitation ? t >= 0.5 : energy(to) >= energy(from)
   const phase = progress >= 1 ? '持续' : strengthening ? (progress < 0.2 ? '酝酿' : '增强') : '减弱'
   return {
@@ -107,9 +121,12 @@ export function sampleWeather(seed: number, time: number, map?: FieldMap): Weath
     hail,
     fog,
     wind,
+    typhoon,
+    thunder,
+    dust,
     windX: Math.sin(direction) * wind,
     windZ: Math.cos(direction) * wind,
-    sunny: cloud < 0.25 && fog < 0.15 && rain === 0 && snow === 0 && hail === 0,
+    sunny: cloud < 0.25 && fog < 0.15 && rain === 0 && snow === 0 && hail === 0 && dust === 0,
     nextChange,
     phase,
     phaseEnd: progress >= 1 ? nextChange : start + transitionSeconds,
@@ -118,6 +135,9 @@ export function sampleWeather(seed: number, time: number, map?: FieldMap): Weath
 export function weatherLabels(state: WeatherState) {
   const labels: string[] = []
   if (state.sunny) labels.push('晴天')
+  if (state.typhoon > 0.25) labels.push('台风')
+  if (state.thunder > 0.25) labels.push('雷雨')
+  if (state.dust > 0.05) labels.push(state.dust > 0.65 ? '沙尘暴' : '扬沙')
   if (state.wind >= 0.7) labels.push('狂风')
   else if (state.wind >= 0.3) labels.push('有风')
   if (state.rain > 0.05) labels.push(state.rain >= 0.75 ? '暴雨' : '雨')

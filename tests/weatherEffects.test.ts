@@ -42,13 +42,42 @@ it('风雨雾可同时显示，固定粒子池复用并释放全部图形资源'
   effects.update({ ...storm, rain: 0, hail: 0, snow: 1 }, 5, new T.Vector3(), 300)
   expect(snow.visible).toBe(true)
   expect(rain.visible || hail.visible).toBe(false)
-  expect(scene.children).toHaveLength(4)
+  expect(scene.children).toHaveLength(5)
   effects.dispose()
   expect(scene.children).toHaveLength(0)
   expect(scene.fog).toBe(originalFog)
   expect(scene.background).toBe(background)
   expect(sun.intensity).toBe(2.45)
   disposals.forEach((dispose) => expect(dispose).toHaveBeenCalledOnce())
+})
+
+it('雷雨闪光可回放，关闭动画不会定格闪电；沙尘不增加实例分配且卸载释放', () => {
+  const scene = new T.Scene(),
+    sun = new T.DirectionalLight('white', 2.45)
+  const effects = createWeatherEffects(scene, sun)
+  const lightning = scene.getObjectByName('weather-lightning') as T.LineSegments
+  const dust = scene.getObjectByName('weather-dust') as T.Mesh<T.InstancedBufferGeometry>
+  const dispose = vi.spyOn(dust.geometry, 'dispose')
+  const state = { ...sampleWeather(1, 0), thunder: 1, dust: 0 }
+  effects.update(state, 6.58, new T.Vector3(), 300)
+  expect(lightning.visible).toBe(true)
+  const intensity = sun.intensity
+  effects.update(state, 7, new T.Vector3(), 300)
+  expect(lightning.visible).toBe(false)
+  expect(sun.intensity).toBeLessThan(intensity)
+  effects.update(state, 6.58, new T.Vector3(), 300)
+  expect(sun.intensity).toBe(intensity)
+  effects.update(state, 6.58, new T.Vector3(), 300, false)
+  expect(lightning.visible).toBe(false)
+  effects.update({ ...state, thunder: 0, dust: 1 }, 3, new T.Vector3(), 300)
+  expect(dust.visible).toBe(true)
+  const positions = dust.geometry.getAttribute('center')
+  const first = Array.from(positions.array)
+  effects.update({ ...state, thunder: 0, dust: 1 }, 5, new T.Vector3(), 300)
+  expect(dust.geometry.getAttribute('center')).toBe(positions)
+  expect(Array.from(positions.array)).not.toEqual(first)
+  effects.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
 })
 
 it('大雾保留近处与观察中心的细节，远处逐渐变浓，各地图尺度和缩放下不整屏泛白', () => {

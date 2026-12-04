@@ -69,4 +69,24 @@ describe('可复现随机组合天气', () => {
       }
     }
   })
+  it('台风、雷雨和沙尘按地貌抽样，沙尘与降水不能共存，过渡仍连续', () => {
+    const seen = new Set<string>()
+    for (let seed = 0; seed < 80; seed++) {
+      for (const map of ['desert', 'glacier', 'mixed', undefined] as const) {
+        for (let time = 0; time < 900; time += 19) {
+          const w = sampleWeather(seed, time, map),
+            next = sampleWeather(seed, time + 0.01, map)
+          weatherLabels(w).forEach((label) => seen.add(label))
+          if (w.dust > 0) expect(w.rain + w.snow + w.hail).toBe(0)
+          if (map === 'glacier') expect(w.dust + w.typhoon + w.thunder).toBe(0)
+          for (const key of ['typhoon', 'thunder', 'dust'] as const) {
+            expect(w[key]).toBeGreaterThanOrEqual(0)
+            expect(w[key]).toBeLessThanOrEqual(1)
+            expect(Math.abs(w[key] - next[key])).toBeLessThan(0.001)
+          }
+        }
+      }
+    }
+    for (const label of ['台风', '雷雨', '沙尘暴']) expect(seen.has(label)).toBe(true)
+  })
 })

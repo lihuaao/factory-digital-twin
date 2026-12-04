@@ -92,3 +92,31 @@ test('大雾下海陆过渡一致，总览与跟随近景保留可读性', async
   await page.screenshot({ path: 'test-results/fog-follow.png' })
   expect(errors).toEqual([])
 })
+
+test('台风、雷雨、沙尘的实际材质可绘制，动画开关和天气标签对应', async ({ page }) => {
+  test.slow()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('net::')) errors.push(m.text())
+  })
+  for (const kind of ['typhoon', 'thunder', 'dust'] as const) {
+    const map = kind === 'dust' ? 'desert' : undefined
+    const seed = Array.from({ length: 300 }, (_, i) => i).find(
+      (seed) => sampleWeather(seed, 0, map)[kind] === 1,
+    )!
+    await page.goto(`/?view=skirmish&weatherSeed=${seed}${map ? `&map=${map}` : ''}`)
+    await expect(page.getByTestId('skirmish-scene')).toHaveAttribute('data-ready', 'true', {
+      timeout: 30000,
+    })
+    if (map) await expect(page.getByRole('combobox', { name: '对战地图' })).toHaveValue(map)
+    await expect(page.getByRole('region', { name: '自动模拟天气' })).toContainText(
+      { typhoon: '台风', thunder: '雷雨', dust: '沙尘暴' }[kind],
+    )
+    await page.getByRole('slider', { name: '对战时间' }).fill(kind === 'thunder' ? '6.6' : '3')
+    await page.screenshot({ path: `test-results/weather-${kind}.png` })
+    await page.getByRole('checkbox', { name: '天气动画' }).uncheck()
+    await expect(page.locator('.map-renderer')).toHaveAttribute('data-weather-time', '0')
+  }
+  expect(errors).toEqual([])
+})
